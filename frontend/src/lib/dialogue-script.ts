@@ -2,6 +2,8 @@ import type { VoiceAsset, VoiceTuningValues } from "@/types"
 import type { SpeechJobSegmentDraft } from "@/lib/voice-assignments"
 
 export type MultiVoiceScriptBlock = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   id: string
   speakerLabel: string | null
   text: string
