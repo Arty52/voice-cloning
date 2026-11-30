@@ -11,7 +11,7 @@ vi.mock("./use-playback-controller", () => ({ usePlaybackOwner: () => playback }
 const voice = { id: "first", name: "First" } as VoiceAsset
 const job = { id: "a".repeat(32), status: "success", fingerprint: "b".repeat(64), error: null,
   candidates: [{ id: "c".repeat(32), audioUrl: "/candidate", expiresAt: null }], request: EMPTY_LAB_DRAFT,
-  definition: { engine: "qwen-mlx" } } as VoiceLabPreview
+  definition: { engine: "qwen-mlx" } } as unknown as VoiceLabPreview
 const options = { active: true, voices: [voice], selectedVoiceId: voice.id, providerKey: "private-key", onSaved: vi.fn() }
 beforeEach(() => {
   localStorage.clear()

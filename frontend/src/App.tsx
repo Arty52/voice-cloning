@@ -1,3 +1,4 @@
+import { VoiceLabPanel } from "@/components/voice-lab/voice-lab-panel"
 import { type FormEvent, useRef, useState } from "react"
 
 import { useElementHeight } from "@/hooks/use-element-height"
@@ -291,6 +292,11 @@ function AppContents() {
             voices={voiceLibrary.voices}
             voiceStatus={voiceLibrary.voiceStatus}
           />
+        </WorkflowSectionPanel>
+
+        <WorkflowSectionPanel activeSectionId={activeSectionId} id="lab">
+          <VoiceLabPanel active={activeSectionId === "lab"} voices={voiceLibrary.voices} selectedVoiceId={voiceLibrary.selectedVoiceId}
+            providerKey={providerKeys.activeProviderKey} onSaved={voiceLibrary.addSavedVoice} onGenerate={() => navigateToSection("generate")} />
         </WorkflowSectionPanel>
 
         <WorkflowSectionPanel activeSectionId={activeSectionId} id="generate">
