@@ -43,3 +43,11 @@ class SynthesisRequest(BaseModel):
         if not text.strip():
             raise ValueError("Text is required.")
         return text.strip()
+
+
+def request_fingerprint(options: BaseModel) -> str:
+    # Audio content was validated against these hashes before admission.
+    # Keep large base64 strings out of the canonical metadata serialization.
+    return hashlib.sha256(options.model_dump_json(exclude={
+        "sources": {"__all__": {"audio"}}, "audio": {"audio"},
+    }).encode()).hexdigest()

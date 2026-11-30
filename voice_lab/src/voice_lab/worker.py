@@ -1,5 +1,5 @@
 """Private authenticated native service; accepts audio bytes, never filesystem paths."""
-import hashlib
+import asyncio
 import hmac
 import json
 from contextlib import asynccontextmanager
@@ -11,11 +11,12 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from .native import capabilities
-from .worker_contracts import MAX_REQUEST_BYTES, SynthesisRequest
+from .worker_contracts import MAX_REQUEST_BYTES, SynthesisRequest, request_fingerprint
 from .worker_jobs import JobManager
 
 
 def create_app(root: Path, models_root: Path | None = None, *, manager=None, capability_reader=capabilities):
+    reservation_lock = asyncio.Lock()
     models_root = models_root or root
     token = (root / "token").read_text().strip()
     if len(token) < 32:
@@ -58,27 +59,28 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
             decoded = [source.decode() for source in options.sources]
         except (ValidationError, ValueError):
             raise HTTPException(422, "Invalid synthesis settings or source audio.") from None
-        digest = hashlib.sha256(options.model_dump_json().encode()).hexdigest()
-        if idempotency_key in jobs.jobs:
-            job = jobs.jobs[idempotency_key]
-            if job["fingerprint"] != digest:
-                raise HTTPException(409, "Job identifier belongs to different inputs.")
-            return job
-        # Recheck after the awaited upload; another request may have started.
-        if jobs.active:
-            raise HTTPException(409, "The local voice engine is busy.")
-        if not capability_reader(models_root)["ready"]:
-            raise HTTPException(503, "Prepare the local Qwen engine before rendering.")
-        jobs.reserve(idempotency_key, digest)
-        directory = root / "jobs" / idempotency_key
-        try:
-            for index, content in enumerate(decoded):
-                (directory / f"input-{index}").write_bytes(content)
-            return jobs.start(idempotency_key, {"sourceCount": len(decoded), "text": options.text,
-                "weightB": options.weightB, "seed": options.seed})
-        except BaseException:
-            await jobs.delete(idempotency_key)
-            raise
+        digest = request_fingerprint(options)
+        async with reservation_lock:
+            if idempotency_key in jobs.jobs:
+                job = jobs.jobs[idempotency_key]
+                if job["fingerprint"] != digest:
+                    raise HTTPException(409, "Job identifier belongs to different inputs.")
+                return job
+            # Recheck after the awaited upload; another request may have started.
+            if jobs.active:
+                raise HTTPException(409, "The local voice engine is busy.")
+            if not capability_reader(models_root)["ready"]:
+                raise HTTPException(503, "Prepare the local Qwen engine before rendering.")
+            jobs.reserve(idempotency_key, digest)
+            directory = root / "jobs" / idempotency_key
+            try:
+                for index, content in enumerate(decoded):
+                    (directory / f"input-{index}").write_bytes(content)
+                return jobs.start(idempotency_key, {"sourceCount": len(decoded), "text": options.text,
+                    "weightB": options.weightB, "seed": options.seed})
+            except BaseException:
+                await jobs.delete(idempotency_key)
+                raise
 
     def get_job(job_id):
         if job_id not in jobs.jobs:

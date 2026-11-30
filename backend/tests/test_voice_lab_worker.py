@@ -104,3 +104,39 @@ def test_chunks_are_bounded_and_preserve_words():
     assert " ".join(chunks).split() == text.split()
     with pytest.raises(ValueError):
         text_chunks("a" * 241)
+
+
+
+def test_concurrent_uploads_admit_only_one_job(tmp_path):
+    import httpx
+    async def run():
+        (tmp_path / "token").write_text("t" * 48)
+        manager = JobManager(tmp_path, tmp_path, process_target=fake_inference, timeout=5)
+        app = create_app(tmp_path, manager=manager, capability_reader=ready)
+        barrier = asyncio.Event()
+        arrived = 0
+        async def upload():
+            nonlocal arrived
+            encoded = json.dumps(payload("wait")).encode()
+            yield encoded[:20]
+            arrived += 1
+            if arrived == 2:
+                barrier.set()
+            await barrier.wait()
+            yield encoded[20:]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://worker",
+                                    headers={"Authorization": "Bearer " + "t" * 48}) as client:
+            results = await asyncio.gather(*(client.post("/v1/jobs", content=upload(),
+                headers={"Idempotency-Key": uuid4().hex}) for _ in range(2)))
+            assert sorted(response.status_code for response in results) == [202, 409]
+            assert len(manager.jobs) == 1
+            await manager.delete(manager.active)
+    asyncio.run(run())
+
+
+def test_worker_fingerprint_uses_validated_hashes_without_audio_payload():
+    from voice_lab.worker_contracts import SynthesisRequest, request_fingerprint
+    first = SynthesisRequest.model_validate(payload())
+    second = first.model_copy(update={"sources": (first.sources[0].model_copy(update={"audio": "not serialized"}),)})
+    assert request_fingerprint(first) == request_fingerprint(second)
+    assert request_fingerprint(first) != request_fingerprint(first.model_copy(update={"text": "different"}))
