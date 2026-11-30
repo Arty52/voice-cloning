@@ -1,3 +1,6 @@
+import { createShapedPlaybackSession } from "@/lib/shaped-playback-session"
+import type { ShapedPlayback } from "@/lib/voice-lab-dsp"
+import { validAcoustics } from "@/lib/voice-lab-acoustics"
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 
 import type {
@@ -60,6 +63,13 @@ function isCurrentPlaybackRequest({ request, sourceGeneration, sourceId }: Playb
  * URL creation and revocation; this controller never revokes a source URL.
  */
 export function PlaybackControllerProvider({ children }: { children: ReactNode }) {
+  const shapedRef = useRef<ShapedPlayback | null>(null)
+  const shapedSessionRef = useRef<ReturnType<typeof createShapedPlaybackSession> | null>(null)
+  const disposeShaped = useCallback(() => {
+    shapedSessionRef.current?.dispose()
+    shapedSessionRef.current = null
+    shapedRef.current = null
+  }, [])
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const activeOwnerIdRef = useRef<string | null>(null)
   const rangeRef = useRef<PlaybackRange | null>(null)
@@ -76,12 +86,13 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
 
   const updateCurrentSource = useCallback(
     (update: (current: PlaybackSnapshot & { source: PlaybackSource }) => PlaybackSnapshot) => {
-      updateSnapshot((current) => (hasCurrentSource(current) ? update(current) : current))
+      updateSnapshot((current) => (hasCurrentSource(current) && !current.source.acoustics ? update(current) : current))
     },
     [updateSnapshot]
   )
 
   const clear = useCallback(() => {
+    disposeShaped()
     const audio = audioRef.current
     rangeRef.current = null
     activeOwnerIdRef.current = null
@@ -95,7 +106,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
     }
     snapshotRef.current = EMPTY_SNAPSHOT
     setSnapshot(EMPTY_SNAPSHOT)
-  }, [])
+  }, [disposeShaped])
 
   const replaceSource = useCallback(
     (source: PlaybackSource | null, ownerId: string | null) => {
@@ -107,13 +118,15 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
       if (!audio) {
         return
       }
+      disposeShaped()
       rangeRef.current = null
       activeOwnerIdRef.current = ownerId
       playRequestRef.current += 1
       sourceGenerationRef.current += 1
       audio.pause()
       audio.playbackRate = snapshotRef.current.playbackRate
-      audio.src = source.url
+      if (source.acoustics) audio.removeAttribute("src")
+      else audio.src = source.url
       audio.load()
       const nextSnapshot: PlaybackSnapshot = {
         activeRange: null,
@@ -128,13 +141,17 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
       snapshotRef.current = nextSnapshot
       setSnapshot(nextSnapshot)
     },
-    [clear]
+    [clear, disposeShaped]
   )
 
   const pause = useCallback(() => {
     playRequestRef.current += 1
     audioRef.current?.pause()
-  }, [])
+    if (snapshotRef.current.source?.acoustics) {
+      shapedRef.current?.pause()
+      updateSnapshot(current => ({ ...current, status: "paused" }))
+    }
+  }, [updateSnapshot])
 
   const clearRange = useCallback(() => {
     if (!rangeRef.current) {
@@ -161,7 +178,32 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
     playRequestRef.current = request.request
     updateSnapshot((current) => ({ ...current, error: null }))
     try {
-      await audio.play()
+      if (source.acoustics) {
+        shapedSessionRef.current ??= createShapedPlaybackSession(source.url, (position, ended) => {
+          if (sourceGenerationRef.current !== request.sourceGeneration) return
+          const range = rangeRef.current
+          if (range && position >= range.endSeconds) {
+            rangeRef.current = null
+            shapedRef.current?.pause()
+            shapedRef.current?.seek(range.endSeconds)
+            updateSnapshot(current => ({ ...current, currentTimeSeconds: range.endSeconds, activeRange: null, status: "paused" }))
+          } else {
+            updateSnapshot(current => ({ ...current, currentTimeSeconds: position, ...(ended ? { status: "ended", activeRange: null } : {}) }))
+          }
+        })
+        const shaped = await shapedSessionRef.current.ready
+        if (sourceGenerationRef.current !== request.sourceGeneration) return
+        shapedRef.current = shaped
+        shaped.setSettings(snapshotRef.current.source!.acoustics!)
+        shaped.setRate(snapshotRef.current.playbackRate)
+        shaped.seek(snapshotRef.current.currentTimeSeconds)
+        updateSnapshot(current => ({ ...current, durationSeconds: shaped.duration, loadState: "ready" }))
+        if (playRequestRef.current !== request.request) return
+        await shaped.play()
+        if (playRequestRef.current === request.request && sourceGenerationRef.current === request.sourceGeneration) {
+          updateSnapshot(current => ({ ...current, status: "playing" }))
+        }
+      } else await audio.play()
     } catch {
       if (
         isCurrentPlaybackRequest(request, {
@@ -170,6 +212,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           sourceGeneration: sourceGenerationRef.current,
         })
       ) {
+        disposeShaped()
         rangeRef.current = null
         updateSnapshot((current) => ({
           ...current,
@@ -179,7 +222,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
         }))
       }
     }
-  }, [clearRange, updateSnapshot])
+  }, [clearRange, disposeShaped, updateSnapshot])
 
   const seek = useCallback(
     (positionSeconds: number) => {
@@ -190,7 +233,8 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
       }
       const duration = currentSnapshot.durationSeconds
       const nextPosition = duration === null ? Math.max(0, positionSeconds) : clamp(positionSeconds, 0, duration)
-      audio.currentTime = nextPosition
+      if (currentSnapshot.source.acoustics) shapedRef.current?.seek(nextPosition)
+      else audio.currentTime = nextPosition
       updateSnapshot((current) => ({ ...current, currentTimeSeconds: nextPosition }))
     },
     [updateSnapshot]
@@ -203,6 +247,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
       }
       const nextPlaybackRate = clamp(playbackRate, 0.5, 2)
       const audio = audioRef.current
+      shapedRef.current?.setRate(nextPlaybackRate)
       if (audio) {
         audio.playbackRate = nextPlaybackRate
       }
@@ -236,6 +281,12 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
   const dispatch = useCallback(
     (intent: PlaybackIntent) => {
       switch (intent.type) {
+        case "setAcoustics":
+          if (snapshotRef.current.source?.acoustics && validAcoustics(intent.settings)) {
+            shapedRef.current?.setSettings(intent.settings)
+            updateSnapshot(current => ({ ...current, source: current.source ? { ...current.source, acoustics: intent.settings } : null }))
+          }
+          return
         case "clear":
           clear()
           return
@@ -258,10 +309,10 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           setPlaybackRate(intent.playbackRate)
           return
         case "skip":
-          seek((audioRef.current?.currentTime ?? snapshotRef.current.currentTimeSeconds) + intent.seconds)
+          seek((snapshotRef.current.source?.acoustics ? snapshotRef.current.currentTimeSeconds : audioRef.current?.currentTime ?? snapshotRef.current.currentTimeSeconds) + intent.seconds)
           return
         case "toggle":
-          if (audioRef.current?.paused === false) {
+          if (snapshotRef.current.source?.acoustics ? snapshotRef.current.status === "playing" : audioRef.current?.paused === false) {
             pause()
           } else {
             void play()
@@ -271,7 +322,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           playRange(intent.startSeconds, intent.endSeconds)
       }
     },
-    [clear, clearRange, pause, play, playRange, replaceSource, seek, setPlaybackRate]
+    [clear, clearRange, pause, play, playRange, replaceSource, seek, setPlaybackRate, updateSnapshot]
   )
 
   const clearOwner = useCallback(
@@ -285,7 +336,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
 
   const claimOwnerSource = useCallback((ownerId: string, source: PlaybackSource) => {
     const currentSource = snapshotRef.current.source
-    if (currentSource?.id !== source.id || currentSource.url !== source.url) {
+    if (currentSource?.id !== source.id || currentSource.url !== source.url || Boolean(currentSource.acoustics) !== Boolean(source.acoustics)) {
       return false
     }
     activeOwnerIdRef.current = ownerId
@@ -306,13 +357,15 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
   useEffect(() => {
     const audio = audioRef.current
     return () => {
+      sourceGenerationRef.current++
+      disposeShaped()
       if (audio) {
         audio.pause()
         audio.removeAttribute("src")
         audio.load()
       }
     }
-  }, [])
+  }, [disposeShaped])
 
   const value = useMemo<PlaybackControllerContextValue>(
     () => ({ claimOwnerSource, clearOwner, controller: { dispatch, snapshot }, replaceOwnerSource }),
@@ -336,10 +389,12 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           }))
         }}
         onEnded={() => {
+          if (snapshotRef.current.source?.acoustics) return
           rangeRef.current = null
           updateCurrentSource((current) => ({ ...current, activeRange: null, status: "ended" }))
         }}
         onError={() => {
+          if (snapshotRef.current.source?.acoustics) return
           rangeRef.current = null
           updateCurrentSource((current) => ({
             ...current,
@@ -378,7 +433,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
         onTimeUpdate={(event) => {
           const currentTimeSeconds = event.currentTarget.currentTime
           const range = rangeRef.current
-          if (!hasCurrentSource(snapshotRef.current)) {
+          if (!hasCurrentSource(snapshotRef.current) || snapshotRef.current.source.acoustics) {
             return
           }
           if (range && currentTimeSeconds >= range.endSeconds) {
