@@ -43,46 +43,48 @@ class SpeechAudioProcessor:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         gap_path = await self._prepare_gap_audio(segment_paths, output_path, segment_gap_ms)
         concat_paths = _interleave_gap_audio(segment_paths, gap_path)
-        # The concat demuxer requires matching codecs. Local/DSP renders are WAV,
-        # while provider speech is MP3; decode the mixed set to one PCM format.
-        if any(path.read_bytes()[:4] == b"RIFF" for path in segment_paths):
-            normalized = []
-            for index, path in enumerate(concat_paths):
-                target = output_path.parent / f"assembly-{index}.wav"
-                await _run_external_command([
-                    self.settings.sample_processing_ffmpeg_command, "-y", "-i", str(path),
-                    "-vn", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(target),
-                ], "ffmpeg", self.settings.sample_processing_timeout_seconds)
-                normalized.append(target)
-            concat_paths = tuple(normalized)
-        concat_path = output_path.parent / "concat.txt"
-        concat_path.write_text(
-            "\n".join(["ffconcat version 1.0", *(f"file '{_escape_ffconcat_path(path)}'" for path in concat_paths)]),
-            encoding="utf-8",
-        )
+        normalized: list[Path] = []
+        try:
+            # The concat demuxer requires matching codecs. Local/DSP renders are WAV,
+            # while provider speech is MP3; decode the mixed set to one PCM format.
+            if any(_is_wav(path) for path in segment_paths):
+                for index, path in enumerate(concat_paths):
+                    target = output_path.parent / f"assembly-{index}.wav"
+                    normalized.append(target)
+                    await _run_external_command([
+                        self.settings.sample_processing_ffmpeg_command, "-y", "-i", str(path),
+                        "-vn", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(target),
+                    ], "ffmpeg", self.settings.sample_processing_timeout_seconds)
+                concat_paths = tuple(normalized)
+            concat_path = output_path.parent / "concat.txt"
+            concat_path.write_text(
+                "\n".join(["ffconcat version 1.0", *(f"file '{_escape_ffconcat_path(path)}'" for path in concat_paths)]),
+                encoding="utf-8",
+            )
 
-        await _run_external_command(
-            [
-                self.settings.sample_processing_ffmpeg_command,
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_path),
-                "-vn",
-                "-c:a",
-                "libmp3lame",
-                "-f",
-                "mp3",
-                str(output_path),
-            ],
-            "ffmpeg",
-            self.settings.sample_processing_timeout_seconds,
-        )
-        for path in output_path.parent.glob("assembly-*.wav"):
-            path.unlink(missing_ok=True)
+            await _run_external_command(
+                [
+                    self.settings.sample_processing_ffmpeg_command,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat_path),
+                    "-vn",
+                    "-c:a",
+                    "libmp3lame",
+                    "-f",
+                    "mp3",
+                    str(output_path),
+                ],
+                "ffmpeg",
+                self.settings.sample_processing_timeout_seconds,
+            )
+        finally:
+            for path in normalized:
+                path.unlink(missing_ok=True)
         if not output_path.exists():
             raise SpeechAudioProcessorError("FFmpeg did not produce combined speech audio.", 502)
 
@@ -180,3 +182,8 @@ def _format_gap_seconds(gap_ms: int) -> str:
 
 def _escape_ffconcat_path(path: Path) -> str:
     return str(path).replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _is_wav(path: Path) -> bool:
+    with path.open("rb") as audio:
+        return audio.read(4) == b"RIFF"
