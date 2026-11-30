@@ -44,6 +44,7 @@ class VoiceDefinition(RecipeModel):
     sources: tuple[RecipeSource, ...] = Field(min_length=1, max_length=2)
     weight_b: float = Field(default=0, ge=0, le=1)
     acoustics: AcousticSettings = Field(default_factory=AcousticSettings)
+    dsp_revision: Literal["signalsmith-1.3.2-v1"] = "signalsmith-1.3.2-v1"
     provider_binding: ProviderBinding | None = None
     remix_prompt: str | None = Field(default=None, min_length=1, max_length=1000)
 

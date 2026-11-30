@@ -1,6 +1,7 @@
 """Backend-only native voice transport. Worker credentials never reach browsers."""
 import asyncio
 import base64
+import hashlib
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -9,6 +10,7 @@ import httpx
 
 from .config import Settings
 from .models import VoiceSample
+from .voice_recipes import AcousticSettings
 
 
 class VoiceLabError(Exception):
@@ -51,6 +53,13 @@ class VoiceLabClient:
         body = {"text": text, "sources": [{"sha256": s.sha256, "audio": base64.b64encode(s.content).decode()} for s in sources],
                 "weightB": weight_b, "modelRevision": revision, "seed": seed}
         return await self._run(body)
+
+    async def process(self, audio: bytes, settings: AcousticSettings) -> bytes:
+        if settings.bypass:
+            return audio
+        return await self._run({"operation": "process", "audio": {
+            "sha256": hashlib.sha256(audio).hexdigest(), "audio": base64.b64encode(audio).decode()},
+            "settings": settings.model_dump(by_alias=True)})
 
     async def _run(self, body: dict) -> bytes:
         job_id = uuid4().hex

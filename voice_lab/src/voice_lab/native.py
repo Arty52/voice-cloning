@@ -55,6 +55,12 @@ def inference_process(models_root, incoming, outgoing):
         job_id, directory, options = message
         directory = Path(directory)
         try:
+            if options.get("operation") == "process":
+                from .dsp import DspSettings, process_file
+                metrics = process_file(directory / "input-0", directory / "result.wav",
+                                       DspSettings.model_validate(options["settings"]), directory.parents[1])
+                outgoing.put((job_id, "success", metrics))
+                continue
             if engine is None:
                 engine = QwenEngine(Path(models_root))
             sources = []

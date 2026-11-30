@@ -11,7 +11,8 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from .native import capabilities
-from .worker_contracts import MAX_REQUEST_BYTES, SynthesisRequest, request_fingerprint
+from .worker_contracts import MAX_REQUEST_BYTES, SynthesisRequest, ProcessRequest, request_fingerprint
+from .dsp import binary_path
 from .worker_jobs import JobManager
 
 
@@ -39,7 +40,12 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
 
     @app.get("/v1/capabilities", dependencies=[Depends(authorize)])
     async def describe():
-        return capability_reader(models_root)
+        try:
+            binary_path(root)
+            dsp_ready = True
+        except ValueError:
+            dsp_ready = False
+        return {**capability_reader(models_root), "dspReady": dsp_ready}
 
     @app.post("/v1/jobs", dependencies=[Depends(authorize)], status_code=202)
     async def create(request: Request, idempotency_key: str = Header()):
@@ -53,10 +59,20 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
             if len(data) > MAX_REQUEST_BYTES:
                 raise HTTPException(413, "Worker request exceeds the size limit.")
         try:
-            options = SynthesisRequest.model_validate_json(data)
-            if len(options.sources) == 1 and options.weightB != 0:
-                raise ValueError("A blend weight requires two sources.")
-            decoded = [source.decode() for source in options.sources]
+            body = json.loads(data)
+            if not isinstance(body, dict):
+                raise ValueError("Expected an object.")
+            if body.get("operation") == "process":
+                options = ProcessRequest.model_validate(body)
+                decoded = [options.audio.decode(64 * 1024 * 1024)]
+                native_options = {"operation": "process", "settings": options.settings.model_dump()}
+            else:
+                options = SynthesisRequest.model_validate(body)
+                if len(options.sources) == 1 and options.weightB != 0:
+                    raise ValueError("A blend weight requires two sources.")
+                decoded = [source.decode() for source in options.sources]
+                native_options = {"operation": "synthesize", "sourceCount": len(decoded), "text": options.text,
+                                  "weightB": options.weightB, "seed": options.seed}
         except (ValidationError, ValueError):
             raise HTTPException(422, "Invalid synthesis settings or source audio.") from None
         digest = request_fingerprint(options)
@@ -69,15 +85,19 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
             # Recheck after the awaited upload; another request may have started.
             if jobs.active:
                 raise HTTPException(409, "The local voice engine is busy.")
-            if not capability_reader(models_root)["ready"]:
+            if isinstance(options, ProcessRequest):
+                try:
+                    binary_path(root)
+                except ValueError:
+                    raise HTTPException(503, "Build the native acoustic processor first.") from None
+            elif not capability_reader(models_root)["ready"]:
                 raise HTTPException(503, "Prepare the local Qwen engine before rendering.")
             jobs.reserve(idempotency_key, digest)
             directory = root / "jobs" / idempotency_key
             try:
                 for index, content in enumerate(decoded):
                     (directory / f"input-{index}").write_bytes(content)
-                return jobs.start(idempotency_key, {"sourceCount": len(decoded), "text": options.text,
-                    "weightB": options.weightB, "seed": options.seed})
+                return jobs.start(idempotency_key, native_options)
             except BaseException:
                 await jobs.delete(idempotency_key)
                 raise
