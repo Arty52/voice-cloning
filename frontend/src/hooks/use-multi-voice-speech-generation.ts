@@ -1,3 +1,5 @@
+import { subtitleSource } from "@/lib/subtitle-script"
+import { copySubtitleTiming, hasSubtitleTiming } from "@/lib/subtitle-timing"
 import type { DialogueSpeechRecovery } from "@/lib/dialogue-draft"
 import { storeSpeechRun, restoreSpeechContext, speechResultId, type PersistContext, type SuccessfulSpeechRun } from "@/lib/speech-session"
 
@@ -179,6 +181,7 @@ export function useMultiVoiceSpeechGeneration({ persistGeneratedAudio }: UseMult
         segments: input.segments.map((segment) => ({
           assignmentKind: segment.assignmentKind,
           clientSegmentId: segment.clientSegmentId,
+          ...copySubtitleTiming(segment),
           text: segment.text,
           voiceId: segment.voiceId,
           voiceSettings: segment.voiceSettings,
@@ -677,7 +680,7 @@ export function refreshScriptSnapshotFromJob(
   const speakerLabels = [...new Set(dialogueBlocks.flatMap(block => block.speakerLabel ? [block.speakerLabel] : []))]
   return {
     ...scriptSnapshot,
-    text: job.segments.map(segment => segment.text).join(""),
+    text: dialogueBlocks.some(hasSubtitleTiming) ? subtitleSource(dialogueBlocks) : job.segments.map(segment => segment.text).join(""),
     segmentGapMs: job.segmentGapMs,
     dialogueBlocks,
     // A partial revision can leave one speaker with multiple recorded voices.

@@ -1,7 +1,10 @@
+import { copySubtitleTiming, hasSubtitleTiming, subtitleTimingError } from "@/lib/subtitle-timing"
 import type { VoiceAsset, VoiceTuningValues } from "@/types"
 import type { SpeechJobSegmentDraft } from "@/lib/voice-assignments"
 
 export type MultiVoiceScriptBlock = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   id: string
   speakerLabel: string | null
   text: string
@@ -73,6 +76,13 @@ export function buildDialogueSpeechJobSegments({
   voiceSettingsByVoiceId = {},
   voices,
 }: BuildDialogueSpeechJobSegmentsInput): DialogueSpeechSegmentBuildResult {
+  const isTimed = blocks.some(hasSubtitleTiming)
+  const timingError = subtitleTimingError(blocks)
+  const invalidTimedText = isTimed && blocks.some(block => !block.text.trim())
+  const mixedSpeakers = isTimed && blocks.some(block => block.speakerLabel) && blocks.some(block => !block.speakerLabel)
+  if (timingError || invalidTimedText || mixedSpeakers) {
+    return { error: timingError ?? (invalidTimedText ? "Every subtitle cue must contain speakable text." : "Label every cue with a character, or use one voice for the entire file."), missingSpeakerLabels: [], segments: [], text: blocks.map(block => block.text).join("\n") }
+  }
   const voicesById = new Map(voices.map((voice) => [voice.id, voice]))
   const mappingsBySpeaker = new Map(speakerMappings.map((mapping) => [mapping.speakerLabel, mapping.voiceId]))
   const missingSpeakerLabels = new Set<string>()
@@ -107,6 +117,7 @@ export function buildDialogueSpeechJobSegments({
       assignmentId: resolvedVoice.assignmentKind === "assigned" ? block.id : null,
       assignmentKind: resolvedVoice.assignmentKind,
       clientSegmentId: block.id,
+      ...copySubtitleTiming(block),
       end: text.length,
       start,
       text: segmentText,
@@ -203,7 +214,7 @@ function resolveBlockVoice({
   missingSpeakerLabels: Set<string>
   voicesById: Map<string, VoiceChoice>
 }): { assignmentKind: "assigned" | "default"; voice: VoiceChoice } | null {
-  if (block.voiceId) {
+  if (block.voiceId && (!hasSubtitleTiming(block) || block.speakerLabel)) {
     const voice = voicesById.get(block.voiceId)
     return voice ? { assignmentKind: "assigned", voice } : null
   }

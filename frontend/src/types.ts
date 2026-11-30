@@ -390,6 +390,8 @@ export type SampleProcessingJobResponse = {
 }
 
 export type SpeechJobSegment = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   id: string
   index: number
   text: string
@@ -523,6 +525,8 @@ export type GeneratedAudioTuningMetadata = {
 }
 
 export type GeneratedAudioMultiVoiceSegmentMetadata = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   id: string
   index: number
   text: string
@@ -571,6 +575,8 @@ export type GeneratedAudioScriptSnapshotAssignment = {
 }
 
 export type GeneratedAudioScriptSnapshotDialogueBlock = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   id: string
   speakerLabel: string | null
   text: string

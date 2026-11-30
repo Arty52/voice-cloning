@@ -1,3 +1,4 @@
+import { subtitleTimingError } from "@/lib/subtitle-timing"
 import type { MultiVoiceScriptBlock, SpeakerVoiceMapping } from "@/lib/dialogue-script"
 import type { GeneratedAudioScriptSnapshot, UserTuningPreset, VoiceTuningValues } from "@/types"
 
@@ -49,7 +50,7 @@ export function parseDialogueDraft(raw: string | null): DialogueDraftEnvelope | 
 
 function draft(value: unknown): value is DialogueDraft {
   return record(value) && string(value.identity) && string(value.sourceText) && typeof value.sourceExpanded === "boolean" &&
-    Array.isArray(value.blocks) && value.blocks.every(block) && new Set(value.blocks.map(b => b.id)).size === value.blocks.length &&
+    Array.isArray(value.blocks) && value.blocks.every(block) && subtitleTimingError(value.blocks) === null && new Set(value.blocks.map(b => b.id)).size === value.blocks.length &&
     Array.isArray(value.speakerMappings) && value.speakerMappings.every(mapping) && nullableString(value.sourceVoiceId) && nullableString(value.providerId) &&
     string(value.modelId) && nullableString(value.selectedUserTuningPresetId) && typeof value.naturalHandoffs === "boolean" &&
     record(value.speech) && run(value.speech.active) && run(value.speech.successful) && nullableString(value.speech.resultId)
@@ -68,11 +69,12 @@ function preset(value: unknown): boolean {
 }
 function snapshot(value: unknown): boolean {
   return record(value) && value.version === 1 && value.mode === "dialogue" && string(value.text) && nullableString(value.sourceVoiceId) &&
-    Array.isArray(value.assignments) && value.assignments.length === 0 && Array.isArray(value.dialogueBlocks) && value.dialogueBlocks.every(block) &&
+    Array.isArray(value.assignments) && value.assignments.length === 0 && Array.isArray(value.dialogueBlocks) && value.dialogueBlocks.every(block) && subtitleTimingError(value.dialogueBlocks) === null &&
     Array.isArray(value.speakerMappings) && value.speakerMappings.every(mapping) && (value.segmentGapMs === null || (Number.isFinite(value.segmentGapMs) && Number(value.segmentGapMs) >= 0))
 }
 function block(value: unknown): value is MultiVoiceScriptBlock {
   return record(value) && string(value.id) && /^[A-Za-z0-9_-]+$/.test(value.id) && string(value.text) && nullableString(value.speakerLabel) && nullableString(value.voiceId) &&
+    (value.startTimeMs == null || typeof value.startTimeMs === "number") && (value.endTimeMs == null || typeof value.endTimeMs === "number") &&
     (value.voiceName === undefined || nullableString(value.voiceName)) && (value.voiceSettings == null || tuning(value.voiceSettings))
 }
 function mapping(value: unknown): value is SpeakerVoiceMapping { return record(value) && string(value.speakerLabel) && nullableString(value.voiceId) }

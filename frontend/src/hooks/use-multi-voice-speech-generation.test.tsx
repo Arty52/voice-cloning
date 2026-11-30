@@ -769,6 +769,27 @@ describe("useMultiVoiceSpeechGeneration", () => {
     )
   })
 
+  it("detects timing on any archived block and rejects incomplete windows", () => {
+    const partial = { ...dialogueScriptSnapshot, dialogueBlocks: dialogueScriptSnapshot.dialogueBlocks.map((block, i) => i === 1 ? { ...block, endTimeMs: 1000 } : block) }
+    expect(() => refreshScriptSnapshotFromJob(partial, dialogueSuccessJob)).toThrow("valid start and end")
+    const timed = { ...dialogueScriptSnapshot, dialogueBlocks: dialogueScriptSnapshot.dialogueBlocks.map((block, i) => ({ ...block, startTimeMs: 2000 * i, endTimeMs: 2000 * i + 1000 })) }
+    expect(refreshScriptSnapshotFromJob(timed, dialogueSuccessJob)?.text).toMatch(/^WEBVTT/)
+  })
+
+  it("forwards subtitle windows and keeps them in archived segment metadata", async () => {
+    const timedJob = { ...successJob, segments: successJob.segments.map((segment, i) => ({ ...segment, startTimeMs: 2800 + i * 5000, endTimeMs: 7000 + i * 5000 })) }
+    vi.stubGlobal("fetch", vi.fn((path: RequestInfo | URL, init?: RequestInit) => {
+      if (String(path) === "/api/speech/jobs" && init?.method === "POST") return okJson({ job: timedJob }, 202)
+      return okAudio("timed")
+    }))
+    const persistGeneratedAudio = vi.fn(async () => generatedResult)
+    const { result } = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
+    const input = generationInput()
+    await act(async () => { await result.current.generateSpeech({ ...input, segments: input.segments.map((segment, i) => ({ ...segment, startTimeMs: 2800 + i * 5000, endTimeMs: 7000 + i * 5000 })) }) })
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string).segments[0]).toMatchObject({ startTimeMs: 2800, endTimeMs: 7000 })
+    expect(persistGeneratedAudio).toHaveBeenCalledWith(expect.objectContaining({ multiVoiceMetadata: expect.objectContaining({ segments: expect.arrayContaining([expect.objectContaining({ startTimeMs: 2800, endTimeMs: 7000 })]) }) }), 100)
+  })
+
   it("forwards an explicit gapless multi-voice speech job option", async () => {
     vi.stubGlobal(
       "fetch",

@@ -1,6 +1,7 @@
 import type { GeneratedAudioScriptSnapshot, SpeechJob, VoiceTuningValues } from "@/types"
 import type { SpeechJobSegmentDraft } from "@/lib/voice-assignments"
 import { voiceTuningValuesEqual } from "@/lib/voice-tuning"
+import { hasSubtitleTiming } from "@/lib/subtitle-timing"
 
 export type DialogueBaseline = {
   naturalHandoffs?: boolean
@@ -27,6 +28,7 @@ export function dialogueRevisionState({ dialogueId, baseline, segments, provider
   if (baseline && !linked) fullGenerationReason = "The imported script changed. Generate all rows to create a new recording."
   else if (baseline && (baseline.providerId !== providerId || baseline.modelId !== modelId)) fullGenerationReason = "The provider or model changed. Generate all rows to use these settings."
   else if (baseline && (segments.length !== baseline.job.segments.length || segments.some((s, i) => s.clientSegmentId !== baseline.job.segments[i].id))) fullGenerationReason = "The dialogue structure changed. Generate all rows to rebuild the recording."
+  else if (baseline && segments.some((s, i) => (s.startTimeMs ?? null) !== (baseline.job.segments[i]?.startTimeMs ?? null) || (s.endTimeMs ?? null) !== (baseline.job.segments[i]?.endTimeMs ?? null))) fullGenerationReason = "The cue timing changed. Generate all rows to rebuild the timeline."
   const canRevise = Boolean(baseline && linked && !fullGenerationReason)
   const changedIds = canRevise ? segments.filter((segment, i) => {
     const previous = baseline!.job.segments[i]
@@ -35,7 +37,7 @@ export function dialogueRevisionState({ dialogueId, baseline, segments, provider
       { ...defaults, ...(previous.voiceSettings ?? baseline!.tuning) },
     )
   }).map(s => s.clientSegmentId!) : []
-  const spacingChanged = Boolean(canRevise && naturalHandoffs !== (baseline!.naturalHandoffs ?? baseline!.job.segmentGapMs > 0))
+  const spacingChanged = Boolean(canRevise && !segments.some(hasSubtitleTiming) && naturalHandoffs !== (baseline!.naturalHandoffs ?? baseline!.job.segmentGapMs > 0))
   return { canRevise, changedIds, fullGenerationReason, linked, spacingChanged }
 }
 
