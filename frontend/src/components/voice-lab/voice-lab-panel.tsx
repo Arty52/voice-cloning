@@ -30,7 +30,7 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
     <FieldGroup><Field><FieldLabel id="lab-mode-label">Creation Mode</FieldLabel>
       <ToggleGroup type="single" variant="outline" value={lab.draft.mode} aria-labelledby="lab-mode-label" disabled={lab.saving}
         onValueChange={value => { if (value === "shape" || value === "blend" || value === "remix") lab.selectMode(value) }}>
-        <ToggleGroupItem value="shape">Shape</ToggleGroupItem><ToggleGroupItem value="blend">Blend</ToggleGroupItem><ToggleGroupItem value="remix">Remix</ToggleGroupItem>
+        <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="shape">Shape</ToggleGroupItem><ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="blend">Blend</ToggleGroupItem><ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="remix">Remix</ToggleGroupItem>
       </ToggleGroup>
       <FieldDescription>{lab.draft.mode === "blend" ? "Combine two source identities locally. The balance changes overall voice character; independent cadence transfer is not available yet."
         : lab.draft.mode === "remix" ? "Describe a change to an eligible ElevenLabs voice, then choose a candidate. Rendering uses provider credits; saving adds the chosen voice to that account."
@@ -79,7 +79,7 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
             <Field><FieldLabel id="lab-engine-label">Voice Engine</FieldLabel>
               <ToggleGroup type="single" variant="outline" value={lab.engine} aria-labelledby="lab-engine-label" disabled={lab.saving || lab.draft.mode !== "shape" || Boolean(lab.source?.voiceDefinition)}
                 onValueChange={value => { if (value === "qwen-mlx" || value === "elevenlabs") lab.changeIdentity({ engine: value }) }}>
-                <ToggleGroupItem value="qwen-mlx">Local Qwen</ToggleGroupItem><ToggleGroupItem value="elevenlabs">ElevenLabs</ToggleGroupItem>
+                <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="qwen-mlx">Local Qwen</ToggleGroupItem><ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="elevenlabs">ElevenLabs</ToggleGroupItem>
               </ToggleGroup>
               <FieldDescription>{lab.engine === "qwen-mlx" ? "Runs on this Mac. Saved voices keep their local engine." : "Uses your active ElevenLabs account and provider credits."}</FieldDescription>
             </Field>
@@ -104,14 +104,14 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
         {lab.job && lab.job.candidates.length > 1 && <FieldGroup><Field><FieldLabel id="lab-candidate-label">Remix Candidate</FieldLabel>
           <ToggleGroup type="single" variant="outline" value={lab.candidate?.id} aria-labelledby="lab-candidate-label" disabled={lab.saving}
             onValueChange={value => { if (value) lab.selectCandidate(value) }}>
-            {lab.job.candidates.map((candidate, index) => <ToggleGroupItem key={candidate.id} value={candidate.id}>Candidate {index + 1}</ToggleGroupItem>)}
+            {lab.job.candidates.map((candidate, index) => <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" key={candidate.id} value={candidate.id}>Candidate {index + 1}</ToggleGroupItem>)}
           </ToggleGroup>
         </Field></FieldGroup>}
         {lab.expired && <Alert><AlertTitle>Preview Expired</AlertTitle><AlertDescription>Render a fresh remix before saving a voice.</AlertDescription></Alert>}
         {lab.audition ? <>
           <ToggleGroup type="single" variant="outline" value={lab.bypass ? "original" : "shaped"} aria-label="Audition Version"
             onValueChange={value => { if (value) lab.setBypass(value === "original") }}>
-            <ToggleGroupItem value="original">Original Render</ToggleGroupItem><ToggleGroupItem value="shaped">Acoustic Edits</ToggleGroupItem>
+            <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="original">Original Render</ToggleGroupItem><ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="shaped">Acoustic Edits</ToggleGroupItem>
           </ToggleGroup>
           <PlaybackControls ariaLabel="Voice Lab Audition" source={lab.audition} controller={lab.playback} onActivate={lab.activate} />
         </> : <Alert><AudioLines aria-hidden="true" /><AlertDescription>{lab.rendering ? "Rendering your voice preview…" : lab.job?.status === "success" ? "Loading preview audio…" : "Render a preview to audition this voice."}</AlertDescription></Alert>}
