@@ -91,6 +91,8 @@ function decodeEntities(text: string): string {
 
 /** Rebuild an editable source after generation so reimport cannot discard cue timing. */
 export function subtitleSource(blocks: MultiVoiceScriptBlock[]): string {
+  const error = subtitleTimingError(blocks)
+  if (error) throw new Error(error)
   const cues = blocks.map((block, index) => {
     const text = escapeSubtitleText(block.text)
     const payload = block.speakerLabel ? `<v ${escapeSubtitleText(block.speakerLabel)}>${text}</v>` : text
