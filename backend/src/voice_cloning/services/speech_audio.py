@@ -43,6 +43,18 @@ class SpeechAudioProcessor:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         gap_path = await self._prepare_gap_audio(segment_paths, output_path, segment_gap_ms)
         concat_paths = _interleave_gap_audio(segment_paths, gap_path)
+        # The concat demuxer requires matching codecs. Local/DSP renders are WAV,
+        # while provider speech is MP3; decode the mixed set to one PCM format.
+        if any(path.read_bytes()[:4] == b"RIFF" for path in segment_paths):
+            normalized = []
+            for index, path in enumerate(concat_paths):
+                target = output_path.parent / f"assembly-{index}.wav"
+                await _run_external_command([
+                    self.settings.sample_processing_ffmpeg_command, "-y", "-i", str(path),
+                    "-vn", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(target),
+                ], "ffmpeg", self.settings.sample_processing_timeout_seconds)
+                normalized.append(target)
+            concat_paths = tuple(normalized)
         concat_path = output_path.parent / "concat.txt"
         concat_path.write_text(
             "\n".join(["ffconcat version 1.0", *(f"file '{_escape_ffconcat_path(path)}'" for path in concat_paths)]),
@@ -69,6 +81,8 @@ class SpeechAudioProcessor:
             "ffmpeg",
             self.settings.sample_processing_timeout_seconds,
         )
+        for path in output_path.parent.glob("assembly-*.wav"):
+            path.unlink(missing_ok=True)
         if not output_path.exists():
             raise SpeechAudioProcessorError("FFmpeg did not produce combined speech audio.", 502)
 

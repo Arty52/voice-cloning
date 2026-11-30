@@ -224,3 +224,20 @@ def test_speech_audio_processor_kills_process_on_cancellation(tmp_path: Path) ->
     asyncio.run(run_and_cancel())
 
     assert not output.exists()
+
+
+def test_normalizes_wav_and_mp3_before_dialogue_assembly(tmp_path):
+    log = tmp_path / 'calls.json'
+    ffmpeg = write_fake_ffmpeg(tmp_path / 'ffmpeg', args_log_path=log)
+    processor = SpeechAudioProcessor(make_settings(tmp_path, ffmpeg_command=ffmpeg))
+    local, remote = tmp_path / 'local.mp3', tmp_path / 'remote.mp3'
+    local.write_bytes(b'RIFFlocal-wav')
+    remote.write_bytes(b'provider-mp3')
+    output = tmp_path / 'result.mp3'
+    asyncio.run(processor.concatenate((local, remote), output, segment_gap_ms=0))
+    calls = json.loads(log.read_text())
+    assert len(calls) == 3
+    assert calls[0][calls[0].index('-i') + 1] == str(local)
+    assert calls[1][calls[1].index('-i') + 1] == str(remote)
+    assert all('pcm_s16le' in call for call in calls[:2])
+    assert not list(tmp_path.glob('assembly-*.wav'))

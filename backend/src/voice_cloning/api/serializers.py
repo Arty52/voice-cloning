@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from ..voice_recipes import VoiceDefinition
+
 from fastapi.responses import Response
 
 from ..models import (
@@ -60,9 +63,13 @@ def audio_response(
     model_id: str,
     character_count: int | None,
     request_id: str | None,
+    *,
+    content_type: str = "audio/mpeg",
+    provider_id: str | None = None,
+    voice_definition: VoiceDefinition | None = None,
 ) -> Response:
     headers = {
-        "Content-Disposition": 'attachment; filename="voice-clone.mp3"',
+        "Content-Disposition": f'attachment; filename="voice-clone.{"wav" if content_type == "audio/wav" else "mp3"}"',
         "X-App-Voice-Id": app_voice_id,
         "X-Sample-Sha256": sample.sha256,
         "X-Voice-Cache": cache_state,
@@ -73,9 +80,13 @@ def audio_response(
         headers["X-Character-Count"] = str(character_count)
     if request_id:
         headers["X-Request-Id"] = request_id
+    if provider_id:
+        headers["X-Provider-Id"] = provider_id
+    if voice_definition:
+        headers["X-Voice-Definition"] = json.dumps(voice_definition.payload(), ensure_ascii=True, separators=(",", ":"))
     return Response(
         content=audio,
-        media_type="audio/mpeg",
+        media_type=content_type,
         headers=headers,
     )
 
@@ -521,6 +532,9 @@ def speech_job_segment_payload(segment: SpeechJobSegment) -> dict[str, object]:
         "index": segment.index,
         "text": segment.text,
         "voiceId": segment.voice_id,
+        "providerId": segment.provider_id,
+        "modelId": segment.model_id,
+        "voiceDefinition": segment.voice_definition,
         "voiceName": segment.voice_name,
         "assignmentKind": segment.assignment_kind,
         "voiceSettings": segment.voice_settings,

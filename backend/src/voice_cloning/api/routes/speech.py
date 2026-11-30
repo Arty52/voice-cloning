@@ -12,6 +12,7 @@ from ...config import Settings
 from ...providers import ProviderError, ProviderRegistry, VoiceProvider, VOICE_PROVIDER_KEY_HEADER
 from ...services.cancellation import SpeechGenerationCanceled
 from ...services.speech import SpeechServiceError, generate_speech
+from ...services.recipe_rendering import RecipeRenderer
 from ...voice_library import VoiceLibrary
 from ..serializers import audio_response
 
@@ -21,6 +22,7 @@ def create_speech_router(
     provider_registry: ProviderRegistry,
     voice_cache: VoiceCache,
     voice_library: VoiceLibrary,
+    recipe_renderer: RecipeRenderer | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -67,6 +69,7 @@ def create_speech_router(
                 voice_cache=voice_cache,
                 voice_library=voice_library,
                 is_disconnected=request.is_disconnected,
+                recipe_renderer=recipe_renderer,
             )
         except SpeechGenerationCanceled as exc:
             raise HTTPException(status_code=499, detail="Speech generation was canceled.") from exc
@@ -82,6 +85,9 @@ def create_speech_router(
             speech.model_id,
             speech.character_count,
             speech.request_id,
+            content_type=speech.content_type,
+            provider_id=speech.provider_id,
+            voice_definition=speech.voice_definition,
         )
 
     return router

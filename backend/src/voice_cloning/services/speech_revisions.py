@@ -39,6 +39,7 @@ def revision_segments(
             voice_id=change.voice_id,
             voice_settings=dict(change.voice_settings),
             status="pending",
+            provider_id=None, model_id=None, voice_definition=None,
             character_count=None,
             request_id=None,
             cache_state=None,

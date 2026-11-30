@@ -357,6 +357,10 @@ class SpeechJobSegment:
     voice_name: str
     assignment_kind: SpeechSegmentAssignmentKind
     voice_settings: dict[str, object] | None = None
+    provider_id: str | None = None
+    model_id: str | None = None
+    voice_definition: dict[str, object] | None = None
+    content_type: str = "audio/mpeg"
     status: SpeechSegmentStatus = "pending"
     generation_count: int = 0
     character_count: int | None = None
