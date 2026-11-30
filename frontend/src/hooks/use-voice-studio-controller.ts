@@ -244,19 +244,19 @@ export function useVoiceStudioController() {
         singleElapsedMs: speech.generationElapsedMs,
       })
     : null
-  const modelMultiplier = selectedModel?.characterCostMultiplier ?? null
-  const estimatedCharacterCount = isDialogueMode && dialogueRevision.canRevise
-    ? dialogueRevisionCharacterCount(dialogue.segmentBuild.segments, dialogueRevision.changedIds) : characterCount
-  const estimatedCredits = modelMultiplier === null ? estimatedCharacterCount : Math.ceil(estimatedCharacterCount * modelMultiplier)
-  const fullGenerationEstimate = isDialogueMode && dialogueRevision.canRevise
-    ? { characterCount, credits: modelMultiplier === null ? characterCount : Math.ceil(characterCount * modelMultiplier) } : undefined
-  const hasModelRate = modelMultiplier !== null
-  const isWithinSpeechTextLimit = characterCount <= MAX_SPEECH_TEXT_LENGTH
   const generationSegments = isDialogueMode ? dialogue.segmentBuild.segments : hasVoiceAssignments ? assignmentSegments.segments : null
   const allGenerationVoicesLocal = generationSegments
     ? generationSegments.length > 0 && generationSegments.every(segment => isLocalVoice(voiceLibrary.voices.find(voice => voice.id === segment.voiceId)))
     : isLocalVoice(voiceLibrary.selectedVoice)
   const canUseGenerationEngine = providerKeys.canUseProvider || allGenerationVoicesLocal
+  const modelMultiplier = selectedModel?.characterCostMultiplier ?? null
+  const estimatedCharacterCount = isDialogueMode && dialogueRevision.canRevise
+    ? dialogueRevisionCharacterCount(dialogue.segmentBuild.segments, dialogueRevision.changedIds) : characterCount
+  const estimatedCredits = allGenerationVoicesLocal ? 0 : modelMultiplier === null ? estimatedCharacterCount : Math.ceil(estimatedCharacterCount * modelMultiplier)
+  const fullGenerationEstimate = isDialogueMode && dialogueRevision.canRevise
+    ? { characterCount, credits: allGenerationVoicesLocal ? 0 : modelMultiplier === null ? characterCount : Math.ceil(characterCount * modelMultiplier) } : undefined
+  const hasModelRate = modelMultiplier !== null
+  const isWithinSpeechTextLimit = characterCount <= MAX_SPEECH_TEXT_LENGTH
   function settingsForVoice(voiceId: string, settings: VoiceTuningValues | null | undefined) {
     return isLocalVoice(voiceLibrary.voices.find(voice => voice.id === voiceId)) ? {} : settings
   }

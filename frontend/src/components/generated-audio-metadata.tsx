@@ -39,6 +39,15 @@ export function GeneratedAudioMetadata({
 
   return (
     <div aria-label="Generated Audio Metadata" className="mb-3 flex flex-wrap gap-2" role="group">
+      {tuningMetadata?.voiceDefinition && <MetadataBadgePopover ariaLabel="Show Saved Voice Recipe" label="Voice Recipe">
+        <div className="flex flex-col gap-2 text-sm">
+          <p>{tuningMetadata.voiceDefinition.engine === "qwen-mlx" ? "Local Qwen" : "ElevenLabs"} · {tuningMetadata.voiceDefinition.kind === "blend" ? "Blended Voice" : tuningMetadata.voiceDefinition.kind === "remix" ? "Remixed Voice" : "Shaped Voice"}</p>
+          <p>Pitch: {tuningMetadata.voiceDefinition.acoustics.pitchSemitones} st · Formants: {tuningMetadata.voiceDefinition.acoustics.formantSemitones} st</p>
+          <p>Brightness: {tuningMetadata.voiceDefinition.acoustics.brightnessDb} dB · Pace: {tuningMetadata.voiceDefinition.acoustics.pace}×</p>
+          <p>These settings were saved with this recording.</p>
+        </div>
+      </MetadataBadgePopover>}
+      {multiVoiceMetadata?.segments.some(segment => segment.voiceDefinition?.engine === "qwen-mlx") && <Badge>Includes Local Qwen</Badge>}
       {generationElapsedMs !== null ? <Badge>Generated In {formatGenerationElapsedTime(generationElapsedMs)}</Badge> : null}
       {tuningMetadata ? (
         <>

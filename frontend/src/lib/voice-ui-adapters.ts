@@ -19,7 +19,7 @@ export function voiceAssetToPickerOption(
   { previewUrl }: VoicePickerAdapterOptions,
 ): VoicePickerOption {
   return {
-    description: voice.sampleMode === "sourceWindow" ? "Selected Source Window" : "Voice Sample",
+    description: voice.voiceDefinition ? (voice.voiceDefinition.engine === "qwen-mlx" ? "Local Qwen Voice" : "ElevenLabs Voice Recipe") : voice.sampleMode === "sourceWindow" ? "Selected Source Window" : "Voice Sample",
     id: voice.id,
     metadata: voice.processingSteps.length > 0 ? ["Processed"] : [],
     name: voice.name,

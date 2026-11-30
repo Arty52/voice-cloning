@@ -82,3 +82,10 @@ it("requires a new take for timing edits and ignores natural handoffs for timed 
   expect(dialogueRevisionState({ ...input, baseline: timedBaseline, segments: timedSegments, naturalHandoffs: true })).toMatchObject({ canRevise: true, spacingChanged: false })
   expect(dialogueRevisionState({ ...input, baseline: timedBaseline, segments: [{ ...timedSegments[0], startTimeMs: 100 }, timedSegments[1]] })).toMatchObject({ canRevise: false, fullGenerationReason: expect.stringContaining("cue timing changed") })
 })
+
+
+it("ignores provider tuning changes for local recipe rows but retains text changes", () => {
+  const localBaseline = { ...baseline, job: { ...baseline.job, segments: baseline.job.segments.map(segment => ({ ...segment, voiceDefinition: { engine: "qwen-mlx" } })) } } as unknown as DialogueBaseline
+  expect(dialogueRevisionState({ ...input, baseline: localBaseline, tuning: { speed: 1.2 } }).changedIds).toEqual([])
+  expect(dialogueRevisionState({ ...input, baseline: localBaseline, segments: [{ ...segments[0], text: "Edited" }, segments[1]] }).changedIds).toEqual(["one"])
+})

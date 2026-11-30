@@ -1,3 +1,5 @@
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { isLocalVoice } from "@/lib/voice-definition"
 import { useMemo, useState } from "react"
 import {
   ArrowRight,
@@ -187,7 +189,7 @@ export function VoiceLibraryPanel({
                     <span className="block truncate font-medium text-foreground">{voice.name}</span>
                     <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
                       <Badge className="shrink-0 px-1.5 py-0.5" variant="secondary">
-                        {voicePresetLabel(voicePresets, voice.voicePresetId)}
+                        {voice.voiceDefinition ? (isLocalVoice(voice) ? "Local Qwen" : "ElevenLabs Recipe") : voicePresetLabel(voicePresets, voice.voicePresetId)}
                       </Badge>
                       <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{voice.filePath}</span>
                     </span>
@@ -243,7 +245,7 @@ export function VoiceLibraryPanel({
                       Preview unavailable for this voice.
                     </p>
                   )}
-                  <SelectedVoiceTuning
+                  {isLocalVoice(voice) ? <Alert><AlertDescription>This voice uses its saved acoustic recipe. Create a variation in <a className="underline" href="#lab">Voice Lab</a>.</AlertDescription></Alert> : <SelectedVoiceTuning
                     activeProviderId={activeProviderId}
                     disabled={isGenerating || isUpdatingVoice}
                     isLoading={isProviderTuningLoading}
@@ -257,7 +259,7 @@ export function VoiceLibraryPanel({
                     userTuningPresets={userTuningPresets}
                     voice={voice}
                     voicePresets={voicePresets}
-                  />
+                  />}
                   <Button asChild className="w-full">
                     <a href="#generate">
                       Generate Speech
