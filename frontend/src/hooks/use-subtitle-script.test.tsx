@@ -10,6 +10,18 @@ const other = { id: "other", name: "Other" } as VoiceAsset
 const source = "1\n00:00:02,800 --> 00:00:08,000\nHello.\n\n2\n00:00:09,000 --> 00:00:10,000\nWelcome."
 
 describe("timed dialogue state", () => {
+  it("detects pasted subtitle timestamp lines without treating arrows in dialogue as subtitles", () => {
+    const { result } = renderHook(() => useDialogueScript({ defaultVoice: voice, voices: [voice] }))
+    act(() => { result.current.importFromText("Narrator: Follow A --> B.") })
+    expect(result.current.isTimed).toBe(false)
+    expect(result.current.blocks[0].text).toBe("Follow A --> B.")
+    act(() => { result.current.importFromText(source.replaceAll("\n", "\r\n")) })
+    expect(result.current.isTimed).toBe(true)
+    expect(result.current.blocks[0].startTimeMs).toBe(2800)
+    act(() => { result.current.importFromText("WEBVTT\n\n00:00.000 --> 00:01.000\nHello.") })
+    expect(result.current.isTimed).toBe(true)
+    expect(result.current.blocks[0].endTimeMs).toBe(1000)
+  })
   it("uses one source voice for unlabeled cues and preserves timing in edits and restores", () => {
     const { result, rerender } = renderHook(({ defaultVoice }) => useDialogueScript({ defaultVoice, voices: [voice, other] }), { initialProps: { defaultVoice: voice } })
     act(() => { result.current.importFromText(source, "hello.srt") })

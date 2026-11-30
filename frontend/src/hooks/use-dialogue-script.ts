@@ -64,7 +64,7 @@ export function useDialogueScript({
   }, [blocks, defaultVoice, speakerMappings, voiceSettingsByVoiceId, voices])
 
   function importFromText(text: string, filename?: string) {
-    const subtitleFormat = filename ?? (/^\uFEFF?WEBVTT/.test(text.trim()) ? "script.vtt" : text.includes("-->") ? "script.srt" : null)
+    const subtitleFormat = filename ?? (/^\uFEFF?WEBVTT(?:\s|$)/.test(text.trim()) ? "script.vtt" : /^[ \t]*\d{2,}:\d{2}:\d{2},\d{3}[ \t]+-->[ \t]+\d{2,}:\d{2}:\d{2},\d{3}[ \t]*\r?$/m.test(text) ? "script.srt" : null)
     const nextBlocks = subtitleFormat ? parseSubtitleScript(text, subtitleFormat) : parseSpeakerLabeledScript(text)
     if (nextBlocks.length === 0) return false
     setIdentity(createDialogueIdentity())
