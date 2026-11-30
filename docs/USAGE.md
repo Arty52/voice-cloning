@@ -243,3 +243,27 @@ Processed results are candidates, not automatic voice-library entries. Sample Pr
 Sample Processing shows a browser-observed elapsed timer while the current job runs and keeps the final time visible with the current preview or error. Stacked jobs also expose per-step status so the UI can show which operation is active. Use Abort to cancel a pending or running job. FFmpeg and Demucs subprocesses are stopped when canceled; pyannote and faster-whisper model work is marked canceled immediately and later stack steps are skipped, though a model call already running in a worker thread may finish in the background. Timing is local to the Sample Processing section and is not saved to voice metadata.
 
 Runtime files are written under ignored `storage/sample-processing/`. Staged Process Source Media uploads live under `storage/sample-processing/sources/` until replacement or job creation cleanup. The full staged upload is capped by `MAX_SOURCE_UPLOAD_BYTES`; the selected extracted mono 16 kHz audio fed into a job is capped separately by `MAX_SELECTED_SOURCE_AUDIO_BYTES`, which defaults to the source upload cap. Demucs output folders, diarization transcripts, full generated speaker preview streams, provider-safe speaker excerpts, and intermediate stems are job-local. Full speaker preview streams use the trusted `MAX_SOURCE_UPLOAD_BYTES` cap rather than the smaller provider-facing `MAX_UPLOAD_BYTES`; only the excerpt copied into the Voice Library must fit the provider-facing limit. Heavy model files are runtime data; the Docker stack routes them to ignored `storage/model-cache/`. For offline use, run once while the machine can reach Hugging Face and faster-whisper model storage so the model files are present in the local cache before disconnecting.
+
+## Generate Audio From Subtitles
+
+In **Generate Speech**, choose **Import Subtitles** and select a UTF-8 `.srt` or `.vtt` file. Each cue becomes an editable dialogue row with its original start and end time. Imports replace an existing draft only after confirmation; invalid or empty files leave the draft intact.
+
+- **No character labels:** select one **Source Voice** for the whole file. Row voice overrides are hidden.
+- **Character labels:** use `Mia: Hello.` at the start of every cue, or a WebVTT voice span such as `<v Mia>Hello.</v>`. Map each character in **Speaker Voice Mapping**. Use one character per cue. Files mixing labeled and unlabeled cues are rejected.
+- **Timing:** the combined recording includes silence before the first cue and between cues. Short speech is padded; speech longer than its window is sped up without changing pitch. Very short windows can sound rushed, so shorten the dialogue or widen the cue. Row previews play the original generated audio; the combined result uses fitted timing. Natural Handoffs does not apply.
+- **Editing:** edit spoken text and tuning in the rows. To change timestamps or character labels, open **Script Source**, edit the subtitle source, and choose **Reimport Dialogue**. Reimport creates a new script; generate all rows to rebuild it. Ordinary row regeneration retains the original timing.
+- **Limits:** up to 128 KB per file, 500 cues, a one-hour timeline, and the usual 5,000 spoken-character limit. Cues must be ordered and non-overlapping. VTT comments, style/region blocks, cue identifiers, and display settings are ignored; basic formatting tags are removed from spoken text. Unsupported markup and multi-speaker cues produce an error.
+
+Example SRT with one character:
+
+```srt
+1
+00:00:02,800 --> 00:00:08,000
+Mia: Welcome to the team.
+
+2
+00:00:08,500 --> 00:00:13,500
+Mia: Choose a topic to begin.
+```
+
+Remove both `Mia:` prefixes to use a single Source Voice without character mapping. Draft reloads and archived script restoration preserve cue timing. Archived timed scripts expose an editable SRT source reflecting the recorded dialogue.
