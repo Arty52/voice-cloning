@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from pathlib import Path
 import json
+import math
 import os
 import re
 
@@ -50,7 +51,12 @@ def transcribe_report(report_path: Path, root: Path) -> None:
         audio = report_path.parent / record["audio"]
         if fingerprint(audio) != record["sha256"]:
             raise ValueError("Audio changed after synthesis; rerun the evaluation.")
-        if record.get("asr", {}).get("modelRevision") == WHISPER.revision:
+        asr = record.get("asr")
+        if (isinstance(asr, dict) and asr.get("modelRevision") == WHISPER.revision
+                and asr.get("audioSha256") == record["sha256"] and isinstance(asr.get("text"), str)
+                and type(asr.get("wer")) in (int, float) and math.isfinite(asr["wer"]) and asr["wer"] >= 0
+                and all(type(asr.get(field)) is int and asr[field] >= 0
+                        for field in ("referenceWords", "substitutions", "insertions", "deletions"))):
             continue
         print(f"Transcription: {index + 1}/{len(report['records'])}", flush=True)
         result = transcribe(str(audio), path_or_hf_repo=str(path), language="en",

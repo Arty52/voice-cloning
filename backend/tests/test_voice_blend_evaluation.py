@@ -207,3 +207,26 @@ def test_gate_fails_closed_on_invalid_warm_timings(value):
     result = summarize(report)
     assert not result["passed"] and result["invalidRenders"] == 1
     assert result["warmP95RealTimeFactor"] is None
+
+
+@pytest.mark.parametrize("change,expected_calls", [({}, 0), ({"audioSha256": "stale"}, 1), ({"wer": None}, 1), ({"text": None}, 1)])
+def test_transcription_reuses_only_complete_matching_diagnostics(tmp_path, monkeypatch, change, expected_calls):
+    import sys
+    from types import SimpleNamespace
+    from voice_lab.catalog import WHISPER
+    from voice_lab.media import fingerprint
+    from voice_lab.transcribe import transcribe_report
+    audio = tmp_path / "result.wav"
+    audio.write_bytes(b"test-audio")
+    calls = []
+    def transcribe(*args, **kwargs):
+        calls.append(args)
+        return {"text": "hello"}
+    monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace(transcribe=transcribe))
+    monkeypatch.setattr("voice_lab.transcribe.prepared_path", lambda *args: tmp_path)
+    asr = {**word_errors("hello", "hello"), "text": "hello", "audioSha256": fingerprint(audio), "modelRevision": WHISPER.revision, **change}
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"records": [{"status": "success", "audio": audio.name, "sha256": fingerprint(audio), "text": "hello", "asr": asr}]}))
+    transcribe_report(report, tmp_path)
+    assert len(calls) == expected_calls
+    assert json.loads(report.read_text())["records"][0]["asr"]["audioSha256"] == fingerprint(audio)
