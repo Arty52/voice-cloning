@@ -37,3 +37,23 @@ def test_stale_dsp_binary_is_rejected(tmp_path):
 def test_api_bypass_needs_no_worker_and_preserves_bytes(tmp_path):
     client = VoiceLabClient(make_settings(tmp_path))
     assert asyncio.run(client.process(b"raw source", AcousticSettings())) == b"raw source"
+
+
+
+def test_encoded_audio_limit_is_checked_before_decoding(monkeypatch):
+    from voice_lab.worker_contracts import SourceAudio
+    audio = SourceAudio(sha256="a" * 64, audio="A" * 12)
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Oversized audio must not be decoded")
+    monkeypatch.setattr("voice_lab.worker_contracts.base64.b64decode", unexpected)
+    with pytest.raises(ValueError, match="size limit"):
+        audio.decode(max_bytes=3)
+
+
+def test_process_unavailable_error_describes_dsp_setup(tmp_path):
+    import httpx
+    from test_voice_lab_client import transport_client
+    from voice_cloning.voice_lab_client import VoiceLabError
+    client = transport_client(tmp_path, lambda _: httpx.Response(503))
+    with pytest.raises(VoiceLabError, match="Build the native acoustic processor"):
+        asyncio.run(client.process(b"audio", AcousticSettings(pitch_semitones=1)))

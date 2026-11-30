@@ -55,9 +55,9 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
             raise HTTPException(409, "The local voice engine is busy.")
         data = bytearray()
         async for chunk in request.stream():
-            data.extend(chunk)
-            if len(data) > MAX_REQUEST_BYTES:
+            if len(data) + len(chunk) > MAX_REQUEST_BYTES:
                 raise HTTPException(413, "Worker request exceeds the size limit.")
+            data.extend(chunk)
         try:
             body = json.loads(data)
             if not isinstance(body, dict):
@@ -74,7 +74,7 @@ def create_app(root: Path, models_root: Path | None = None, *, manager=None, cap
                 native_options = {"operation": "synthesize", "sourceCount": len(decoded), "text": options.text,
                                   "weightB": options.weightB, "seed": options.seed}
         except (ValidationError, ValueError):
-            raise HTTPException(422, "Invalid synthesis settings or source audio.") from None
+            raise HTTPException(422, "Invalid voice settings or source audio.") from None
         digest = request_fingerprint(options)
         async with reservation_lock:
             if idempotency_key in jobs.jobs:

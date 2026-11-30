@@ -19,6 +19,8 @@ class SourceAudio(BaseModel):
     audio: str = Field(min_length=1, max_length=89 * 1024 * 1024)
 
     def decode(self, max_bytes=MAX_SOURCE_BYTES) -> bytes:
+        if len(self.audio) > 4 * ((max_bytes + 2) // 3):
+            raise ValueError("Source audio exceeds the worker size limit.")
         try:
             content = base64.b64decode(self.audio, validate=True)
         except (ValueError, binascii.Error) as exc:
