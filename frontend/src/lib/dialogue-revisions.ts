@@ -1,6 +1,7 @@
 import type { GeneratedAudioScriptSnapshot, SpeechJob, VoiceTuningValues } from "@/types"
 import type { SpeechJobSegmentDraft } from "@/lib/voice-assignments"
 import { voiceTuningValuesEqual } from "@/lib/voice-tuning"
+import { hasSubtitleTiming } from "@/lib/subtitle-timing"
 
 export type DialogueBaseline = {
   naturalHandoffs?: boolean
@@ -36,7 +37,7 @@ export function dialogueRevisionState({ dialogueId, baseline, segments, provider
       { ...defaults, ...(previous.voiceSettings ?? baseline!.tuning) },
     )
   }).map(s => s.clientSegmentId!) : []
-  const spacingChanged = Boolean(canRevise && segments.every(segment => segment.startTimeMs == null) && naturalHandoffs !== (baseline!.naturalHandoffs ?? baseline!.job.segmentGapMs > 0))
+  const spacingChanged = Boolean(canRevise && !segments.some(hasSubtitleTiming) && naturalHandoffs !== (baseline!.naturalHandoffs ?? baseline!.job.segmentGapMs > 0))
   return { canRevise, changedIds, fullGenerationReason, linked, spacingChanged }
 }
 

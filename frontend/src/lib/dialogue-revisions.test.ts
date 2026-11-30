@@ -36,6 +36,11 @@ describe("dialogue revisions", () => {
   it("detects assembly-only changes", () => {
     expect(dialogueRevisionState({ ...input, naturalHandoffs: true })).toMatchObject({ changedIds: [], spacingChanged: true })
   })
+  it("does not apply natural-handoff spacing to end-only restored cue timing", () => {
+    const partialSegments = segments.map(segment => ({ ...segment, endTimeMs: 1000 }))
+    const partialBaseline = { ...baseline, job: { ...baseline.job, segments: baseline.job.segments.map(segment => ({ ...segment, endTimeMs: 1000 })) } }
+    expect(dialogueRevisionState({ ...input, segments: partialSegments, baseline: partialBaseline, naturalHandoffs: true })).toMatchObject({ canRevise: true, spacingChanged: false })
+  })
   it("keeps enabled handoffs current when the configured gap is zero", () => {
     expect(dialogueRevisionState({ ...input, baseline: { ...baseline, naturalHandoffs: true }, naturalHandoffs: true }).spacingChanged).toBe(false)
     expect(dialogueRevisionState({ ...input, baseline: { ...baseline, naturalHandoffs: true }, naturalHandoffs: false }).spacingChanged).toBe(true)
