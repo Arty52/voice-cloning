@@ -107,7 +107,8 @@ def create_speech_jobs_router(
         except SpeechJobServiceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         segment = next(item for item in speech_jobs.get_job(job_id).segments if item.id == segment_id)
-        return FileResponse(path, filename=path.name, media_type=segment.content_type)
+        filename = path.with_suffix(".wav").name if segment.content_type == "audio/wav" else path.name
+        return FileResponse(path, filename=filename, media_type=segment.content_type)
 
     @router.post("/api/speech/jobs/{job_id}/segments/{segment_id}/regenerate", status_code=202)
     async def regenerate_speech_job_segment(

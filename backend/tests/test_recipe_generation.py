@@ -81,3 +81,17 @@ def test_mixed_dialogue_preserves_each_engine_and_recipe_on_reload(tmp_path):
         assert local.voice_definition == saved.voice_definition.payload() and remote.voice_definition is None
         assert _speech_job_from_payload(json.loads(json.dumps(asdict(result)))).segments == result.segments
     asyncio.run(run())
+
+
+def test_wav_segment_download_uses_matching_extension(tmp_path):
+    from types import SimpleNamespace
+    from voice_cloning.api.routes.speech_jobs import create_speech_jobs_router
+    path = tmp_path / "segment.mp3"
+    path.write_bytes(b"RIFFaudio")
+    jobs = SimpleNamespace(segment_result_path=lambda *_: path, get_job=lambda _: SimpleNamespace(segments=[SimpleNamespace(id="segment", content_type="audio/wav")]))
+    app = FastAPI()
+    app.include_router(create_speech_jobs_router(None, jobs))
+    with TestClient(app) as client:
+        response = client.get("/api/speech/jobs/job/segments/segment/result")
+    assert response.headers["content-type"] == "audio/wav"
+    assert 'filename="segment.wav"' in response.headers["content-disposition"]
