@@ -6,6 +6,8 @@ from typing import Any, cast
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from ..voice_recipes import VoiceDefinition
+
 from ..models import (
     DEFAULT_VOICE_PRESET_ID,
     SampleProcessingOperationId,
@@ -14,7 +16,7 @@ from ..models import (
     VoicePresetId,
     VoiceProcessingStep,
 )
-from .models import VoiceLibraryStateRecord, VoiceProcessingStepRecord, VoiceRecord
+from .models import VoiceLibraryStateRecord, VoiceProcessingStepRecord, VoiceRecord, VoiceRecipeSourceRecord
 
 
 VOICE_LIBRARY_STATE_ID = "voice-library"
@@ -37,6 +39,9 @@ class SqlAlchemyVoiceRepository:
 
     def save_asset(self, asset: VoiceAsset) -> None:
         record = self.session.get(VoiceRecord, asset.id)
+        definition = asset.voice_definition.payload() if asset.voice_definition else None
+        if record is not None and record.voice_definition != definition:
+            raise ValueError("Voice recipes are immutable. Save a new voice instead.")
         if record is None:
             record = VoiceRecord(id=asset.id)
             self.session.add(record)
@@ -54,8 +59,16 @@ class SqlAlchemyVoiceRepository:
         record.source_sha256 = asset.source_sha256
         record.voice_preset_id = asset.voice_preset_id
         record.voice_settings_by_provider = dict(asset.voice_settings_by_provider)
+        record.voice_definition = definition
 
         self.session.flush()
+        self.session.execute(delete(VoiceRecipeSourceRecord).where(VoiceRecipeSourceRecord.voice_id == asset.id))
+        if asset.voice_definition:
+            for source in asset.voice_definition.sources:
+                source_record = self.session.get(VoiceRecord, source.voice_id)
+                if source_record is None or source_record.voice_definition or source_record.sha256 != source.sha256:
+                    raise ValueError("A recipe source is missing, changed, or is itself a recipe.")
+                self.session.add(VoiceRecipeSourceRecord(voice_id=asset.id, source_voice_id=source.voice_id))
         self.session.execute(delete(VoiceProcessingStepRecord).where(VoiceProcessingStepRecord.voice_id == asset.id))
         for position, step in enumerate(asset.processing_steps):
             self.session.add(_step_record_from_domain(asset.id, position, step))
@@ -119,6 +132,7 @@ class SqlAlchemyVoiceRepository:
             voice_preset_id=_voice_preset_id(record.voice_preset_id),
             voice_settings_by_provider=_voice_settings_by_provider(record.voice_settings_by_provider),
             processing_steps=tuple(_processing_step_from_record(step) for step in steps),
+            voice_definition=VoiceDefinition.model_validate(record.voice_definition) if record.voice_definition else None,
         )
 
 

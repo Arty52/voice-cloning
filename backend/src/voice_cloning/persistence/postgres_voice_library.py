@@ -11,6 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException, UploadFile
 
 from ..config import Settings
+from ..voice_recipes import VoiceDefinition
 from ..models import VoiceAsset, VoiceProcessingStep, VoiceSample
 from ..samples import (
     StoredSampleFile,
@@ -83,8 +84,7 @@ class PostgresVoiceLibrary(VoiceLibrary):
         return asset
 
     def get_sample(self, voice_id: str) -> VoiceSample:
-        asset = self.get_asset(voice_id)
-        return load_sample_file(self.resolve_asset_path(asset), asset.content_type)
+        return super().get_sample(voice_id)
 
     async def add_upload(
         self,
@@ -222,7 +222,9 @@ class PostgresVoiceLibrary(VoiceLibrary):
         sample: VoiceSample,
         processing_steps: tuple[VoiceProcessingStep, ...],
         voice_preset_id: str | None = None,
+        voice_definition: VoiceDefinition | None = None,
     ) -> VoiceAsset:
+        self.validate_recipe_sources(voice_definition)
         display_name = name.strip()
         if not display_name:
             raise HTTPException(status_code=422, detail="Voice name is required.")
@@ -248,6 +250,7 @@ class PostgresVoiceLibrary(VoiceLibrary):
                 sample_mode="excerpt",
                 voice_preset_id=resolved_voice_preset_id,
                 processing_steps=processing_steps,
+                voice_definition=voice_definition,
             )
             return self._save_new_asset(asset, [(staged_sample, destination)])
         except Exception:
@@ -294,6 +297,7 @@ class PostgresVoiceLibrary(VoiceLibrary):
         return self.list_payload()
 
     def delete_asset(self, voice_id: str) -> dict[str, object]:
+        self.ensure_not_recipe_source(voice_id)
         asset = self.get_asset(voice_id)
         tombstone_dir = self.assets_dir / ".deleted" / uuid4().hex
         moved_paths = self._move_asset_files_to_tombstone(asset, tombstone_dir)

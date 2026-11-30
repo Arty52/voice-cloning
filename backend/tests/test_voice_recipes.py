@@ -9,6 +9,9 @@ from pydantic import ValidationError
 from voice_cloning.models import VoiceSample
 from voice_cloning.voice_library import VoiceLibrary
 from voice_cloning.voice_recipes import AcousticSettings, RecipeSource, VoiceDefinition
+from voice_cloning.persistence.database import Base, create_database_engine, create_session_factory, unit_of_work
+from voice_cloning.persistence.postgres_voice_library import PostgresVoiceLibrary
+from voice_cloning.persistence.voices import SqlAlchemyVoiceRepository
 from test_persistence import make_settings
 
 
@@ -86,3 +89,65 @@ def test_recipe_rejects_changed_and_nested_sources(tmp_path):
     with pytest.raises(HTTPException, match="source sample changed"):
         library.add_processed_sample("Stale", sample(), (), voice_definition=recipe)
     assert not (library.assets_dir / "stale.wav").exists()
+
+
+def postgres_library(tmp_path):
+    engine = create_database_engine(f"sqlite+pysqlite:///{tmp_path / 'voices.sqlite'}")
+    from sqlalchemy import event
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection, _):
+        connection.execute("PRAGMA foreign_keys=ON")
+    Base.metadata.create_all(engine)
+    return PostgresVoiceLibrary(make_settings(tmp_path), create_session_factory(engine))
+
+
+def test_database_recipe_round_trip_and_references(tmp_path):
+    from sqlalchemy.exc import IntegrityError
+    library = postgres_library(tmp_path)
+    source = library.add_processed_sample("Source", sample(), ())
+    recipe = definition(source)
+    saved = library.add_processed_sample("Shaped", sample(b"preview"), (), voice_definition=recipe)
+    assert library.get_asset(saved.id).voice_definition == recipe
+    with pytest.raises(HTTPException, match="saved Voice Lab recipe"):
+        library.delete_asset(source.id)
+    with pytest.raises(IntegrityError):
+        with unit_of_work(library.session_factory) as session:
+            SqlAlchemyVoiceRepository(session).delete_asset(source.id)
+    with pytest.raises(ValueError, match="immutable"):
+        with unit_of_work(library.session_factory) as session:
+            SqlAlchemyVoiceRepository(session).save_asset(replace(saved, voice_definition=None))
+    library.update_asset(saved.id, name="Renamed")
+    assert library.get_asset(saved.id).voice_definition == recipe
+    library.delete_asset(saved.id)
+    library.delete_asset(source.id)
+    assert library.list_assets() == []
+
+
+def test_database_recipe_commit_failure_cleans_files(tmp_path, monkeypatch):
+    from sqlalchemy.orm import Session
+    library = postgres_library(tmp_path)
+    source = library.add_processed_sample("Source", sample(), ())
+    original_commit = Session.commit
+    def fail(session):
+        # Read-only source-validation transactions still succeed.
+        if session.new or session.dirty:
+            raise RuntimeError("commit failed")
+        original_commit(session)
+    monkeypatch.setattr(Session, "commit", fail)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        library.add_processed_sample("Failed", sample(b"preview"), (), voice_definition=definition(source))
+    assert not (library.assets_dir / "failed.wav").exists()
+    assert library.resolve_asset_path(source).exists()
+    assert [a.id for a in library.list_assets()] == [source.id]
+
+
+def test_manifest_recipe_import_is_idempotent(tmp_path):
+    settings = make_settings(tmp_path)
+    manifest = VoiceLibrary(settings)
+    source = manifest.add_processed_sample("Source", sample(), ())
+    saved = manifest.add_processed_sample("Derived", sample(b"preview"), (), voice_definition=definition(source))
+    database = postgres_library(tmp_path)
+    database.import_manifest()
+    database.import_manifest()
+    assert len(database.list_assets()) == 2
+    assert database.get_asset(saved.id).voice_definition == saved.voice_definition
