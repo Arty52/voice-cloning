@@ -10,7 +10,7 @@ type SliderProps = React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root> &
 const Slider = React.forwardRef<
   React.ComponentRef<typeof SliderPrimitive.Root>,
   SliderProps
->(function Slider({ "aria-label": ariaLabel, className, defaultValue, value, min = 0, max = 100, ...props }, ref) {
+>(function Slider({ "aria-label": ariaLabel, "aria-describedby": ariaDescribedBy, className, defaultValue, value, min = 0, max = 100, ...props }, ref) {
   const _values = React.useMemo(
     () =>
       Array.isArray(value)
@@ -24,6 +24,7 @@ const Slider = React.forwardRef<
   return (
     <SliderPrimitive.Root
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       data-slot="slider"
       ref={ref}
       defaultValue={defaultValue}
@@ -52,6 +53,7 @@ const Slider = React.forwardRef<
       {Array.from({ length: _values.length }, (_, index) => (
         <SliderPrimitive.Thumb
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
           data-slot="slider-thumb"
           key={index}
           className="block size-4 shrink-0 rounded-full border border-primary bg-background shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
