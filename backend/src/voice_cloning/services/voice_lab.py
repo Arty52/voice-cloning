@@ -230,6 +230,7 @@ class VoiceLabService:
         self.locks.pop(job_id, None)
 
     async def close(self):
-        for task in tuple(self.tasks.values()):
+        tasks = tuple(self.tasks.values())
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)

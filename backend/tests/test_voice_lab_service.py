@@ -193,3 +193,17 @@ def test_save_recovers_after_library_commit_and_lost_receipt(tmp_path, monkeypat
         saved = await restarted.save(job["id"], save_request(job))
         assert saved.id == "new-voice" and len(library.list_assets()) == 3
     asyncio.run(run())
+
+
+def test_close_cancels_and_awaits_all_pending_renders(tmp_path):
+    async def run():
+        service, _, native, _, a, b = fixture(tmp_path)
+        native.wait = True
+        jobs = [await service.start(PreviewRequest(mode="shape", source_voice_id=voice.id, text="Hello")) for voice in (a, b)]
+        tasks = tuple(service.tasks.values())
+        await asyncio.sleep(0)
+        await service.close()
+        assert all(task.done() for task in tasks)
+        assert not service.tasks
+        assert len(jobs) == 2
+    asyncio.run(run())
