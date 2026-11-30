@@ -128,6 +128,8 @@ export type SpeechApiRequest = {
 }
 
 export type CreateSpeechJobSegmentRequest = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   assignmentKind: SpeechSegmentAssignmentKind
   clientSegmentId: string
   text: string

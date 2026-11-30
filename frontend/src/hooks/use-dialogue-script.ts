@@ -1,3 +1,5 @@
+import { parseSubtitleScript } from "@/lib/subtitle-script"
+import { copySubtitleTiming, hasSubtitleTiming } from "@/lib/subtitle-timing"
 import { createDialogueIdentity } from "@/lib/dialogue-identity"
 import { useMemo, useState } from "react"
 
@@ -38,6 +40,7 @@ export function useDialogueScript({
   const [speakerMappings, setSpeakerMappings] = useState<SpeakerVoiceMapping[]>([])
   const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(() => new Set())
 
+  const isTimed = blocks.some(hasSubtitleTiming)
   const speakerLabels = useMemo(() => uniqueSpeakerLabels(blocks), [blocks])
   const selectedBlockCount = selectedBlockIds.size
   const selectedBlockIdsSnapshot = useMemo<ReadonlySet<string>>(() => new Set(selectedBlockIds), [selectedBlockIds])
@@ -60,8 +63,9 @@ export function useDialogueScript({
     })
   }, [blocks, defaultVoice, speakerMappings, voiceSettingsByVoiceId, voices])
 
-  function importFromText(text: string) {
-    const nextBlocks = parseSpeakerLabeledScript(text)
+  function importFromText(text: string, filename?: string) {
+    const subtitleFormat = filename ?? (/^\uFEFF?WEBVTT/.test(text.trim()) ? "script.vtt" : text.includes("-->") ? "script.srt" : null)
+    const nextBlocks = subtitleFormat ? parseSubtitleScript(text, subtitleFormat) : parseSpeakerLabeledScript(text)
     if (nextBlocks.length === 0) return false
     setIdentity(createDialogueIdentity())
     setBlocks(nextBlocks)
@@ -84,6 +88,7 @@ export function useDialogueScript({
   }
 
   function updateBlockSpeakerLabel(blockId: string, speakerLabel: string) {
+    if (isTimed) return
     const normalizedLabel = normalizeSpeakerLabel(speakerLabel)
     setBlocks((current) =>
       current.map((block) =>
@@ -101,6 +106,7 @@ export function useDialogueScript({
   }
 
   function updateBlockVoice(blockId: string, voice: VoiceAsset | null) {
+    if (isTimed && speakerLabels.length === 0) return
     setBlocks((current) =>
       current.map((block) =>
         block.id === blockId
@@ -180,6 +186,7 @@ export function useDialogueScript({
   }
 
   function assignSelectedBlocks(voice: VoiceAsset) {
+    if (isTimed && speakerLabels.length === 0) return
     const selectedBlocks = blocks.filter((block) => selectedBlockIds.has(block.id))
     if (selectedBlocks.length === 0) {
       return
@@ -213,6 +220,7 @@ export function useDialogueScript({
 
   return {
     identity,
+    isTimed,
     allBlocksSelected,
     applyBlockVoiceSettingsToMatchingVoice,
     assignSelectedBlocks,
@@ -242,6 +250,7 @@ export type DialogueScriptController = ReturnType<typeof useDialogueScript>
 function copyBlock(block: MultiVoiceScriptBlock): MultiVoiceScriptBlock {
   return {
     id: block.id,
+    ...copySubtitleTiming(block),
     speakerLabel: block.speakerLabel,
     text: block.text,
     voiceId: block.voiceId,
@@ -304,7 +313,7 @@ function resolveBlockVoiceId(
   defaultVoice: VoiceAsset | null,
   voiceIds: Set<string>
 ) {
-  if (block.voiceId) {
+  if (block.voiceId && (!hasSubtitleTiming(block) || block.speakerLabel)) {
     return voiceIds.has(block.voiceId) ? block.voiceId : null
   }
 

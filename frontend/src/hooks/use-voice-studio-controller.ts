@@ -1,3 +1,4 @@
+import { copySubtitleTiming } from "@/lib/subtitle-timing"
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { DEFAULT_TEXT, MAX_SPEECH_TEXT_LENGTH } from "@/constants"
@@ -437,8 +438,13 @@ export function useVoiceStudioController() {
   function importDialogue() {
     if (isSpeechGenerating || dialogueWorkspace.isRestoring) return
     const importSource = () => {
-      if (!dialogue.importFromText(text)) {
-        setSourceError("Enter speakable dialogue before importing.")
+      try {
+        if (!dialogue.importFromText(text)) {
+          setSourceError("Enter speakable dialogue before importing.")
+          return
+        }
+      } catch (caught) {
+        setSourceError(caught instanceof Error ? caught.message : "Unable to import this script.")
         return
       }
       setSourceError(null)
@@ -973,6 +979,7 @@ function scriptSnapshotAssignmentToVoiceAssignment(
 function scriptSnapshotBlockToDialogueBlock(block: GeneratedAudioScriptSnapshotDialogueBlock) {
   return {
     id: block.id,
+    ...copySubtitleTiming(block),
     speakerLabel: block.speakerLabel,
     text: block.text,
     voiceId: block.voiceId,

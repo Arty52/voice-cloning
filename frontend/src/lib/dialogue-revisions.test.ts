@@ -70,3 +70,10 @@ describe("dialogue row recording state", () => {
     expect(dialogueRowState("two", baseline, revision, active)).toMatchObject({ label: "Up To Date", previousTake: false })
   })
 })
+
+it("requires a new take for timing edits and ignores natural handoffs for timed recordings", () => {
+  const timedSegments = segments.map((segment, i) => ({ ...segment, startTimeMs: i * 2000, endTimeMs: i * 2000 + 1000 }))
+  const timedBaseline = { ...baseline, job: { ...baseline.job, segments: baseline.job.segments.map((segment, i) => ({ ...segment, startTimeMs: i * 2000, endTimeMs: i * 2000 + 1000 })) } }
+  expect(dialogueRevisionState({ ...input, baseline: timedBaseline, segments: timedSegments, naturalHandoffs: true })).toMatchObject({ canRevise: true, spacingChanged: false })
+  expect(dialogueRevisionState({ ...input, baseline: timedBaseline, segments: [{ ...timedSegments[0], startTimeMs: 100 }, timedSegments[1]] })).toMatchObject({ canRevise: false, fullGenerationReason: expect.stringContaining("cue timing changed") })
+})

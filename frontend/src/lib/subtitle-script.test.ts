@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseSubtitleScript } from "./subtitle-script"
+import { parseSubtitleScript, subtitleSource } from "./subtitle-script"
 
 const srt = (text = "Welcome.", start = "00:00:02,800", end = "00:00:08,000") => `1\n${start} --> ${end}\n${text}`
 
@@ -43,4 +43,10 @@ describe("subtitle import", () => {
     expect(parseSubtitleScript("WEBVTT\n\n00:01.000 --> 00:02.000\nHi", "script.vtt")[0].text).toBe("Hi")
     expect(() => parseSubtitleScript(srt(), "script.txt")).toThrow(".srt or .vtt")
   })
+})
+
+it("rebuilds a timed source for archived row edits without losing cue windows", () => {
+  const original = parseSubtitleScript("WEBVTT\n\n00:02.800 --> 00:08.000\n<v Mia>Hello", "script.vtt")
+  const edited = [{ ...original[0], text: "Updated line." }]
+  expect(parseSubtitleScript(subtitleSource(edited), "script.srt")).toEqual(edited)
 })

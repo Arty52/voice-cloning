@@ -1,6 +1,6 @@
 import { MAX_SPEECH_TEXT_LENGTH } from "@/constants"
 import type { MultiVoiceScriptBlock } from "@/lib/dialogue-script"
-import { subtitleTimingError } from "@/lib/subtitle-timing"
+import { formatSubtitleTime, subtitleTimingError } from "@/lib/subtitle-timing"
 
 export const MAX_SUBTITLE_FILE_BYTES = 128_000
 const LABEL = /^([\p{L}\p{N}][\p{L}\p{N}\p{M} ._'()-]{0,48}):[ \t]+(.*)$/u
@@ -87,4 +87,9 @@ function decodeEntities(text: string): string {
     const point = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : Number(code.slice(1))
     return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : "�"
   })
+}
+
+/** Rebuild an editable source after generation so reimport cannot discard cue timing. */
+export function subtitleSource(blocks: MultiVoiceScriptBlock[]): string {
+  return blocks.map((block, index) => `${index + 1}\n${formatSubtitleTime(block.startTimeMs!).replace(".", ",")} --> ${formatSubtitleTime(block.endTimeMs!).replace(".", ",")}\n${block.speakerLabel ? `${block.speakerLabel}: ` : ""}${block.text}`).join("\n\n")
 }

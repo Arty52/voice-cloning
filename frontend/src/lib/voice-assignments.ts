@@ -12,6 +12,8 @@ export type VoiceTextAssignment = {
 }
 
 export type SpeechJobSegmentDraft = {
+  startTimeMs?: number | null
+  endTimeMs?: number | null
   assignmentId: string | null
   assignmentKind: SpeechSegmentAssignmentKind
   clientSegmentId: string

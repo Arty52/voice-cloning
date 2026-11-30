@@ -1,3 +1,4 @@
+import { copySubtitleTiming } from "@/lib/subtitle-timing"
 import type {
   GeneratedAudioAdjustedSetting,
   GeneratedAudioMultiVoiceSegmentMetadata,
@@ -119,6 +120,7 @@ export function buildGeneratedAudioMultiVoiceMetadata(
       voiceId: segment.voiceId,
       voiceName: segment.voiceName,
       voiceSettings: segment.voiceSettings,
+      ...copySubtitleTiming(segment),
     })),
     ...(tuningSummaries.length > 0 ? { tuningSummaries } : {}),
     voices: Array.from(voiceCounts.values()),

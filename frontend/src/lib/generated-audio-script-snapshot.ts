@@ -1,3 +1,4 @@
+import { copySubtitleTiming } from "@/lib/subtitle-timing"
 import type {
   GeneratedAudioScriptSnapshot,
   GeneratedAudioScriptSnapshotAssignment,
@@ -74,6 +75,7 @@ function copyAssignment(assignment: VoiceTextAssignment): GeneratedAudioScriptSn
 function copyDialogueBlock(block: MultiVoiceScriptBlock): GeneratedAudioScriptSnapshotDialogueBlock {
   return {
     id: block.id,
+    ...copySubtitleTiming(block),
     speakerLabel: block.speakerLabel,
     text: block.text,
     voiceId: block.voiceId,
