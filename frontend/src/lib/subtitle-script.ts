@@ -91,5 +91,14 @@ function decodeEntities(text: string): string {
 
 /** Rebuild an editable source after generation so reimport cannot discard cue timing. */
 export function subtitleSource(blocks: MultiVoiceScriptBlock[]): string {
-  return blocks.map((block, index) => `${index + 1}\n${formatSubtitleTime(block.startTimeMs!).replace(".", ",")} --> ${formatSubtitleTime(block.endTimeMs!).replace(".", ",")}\n${block.speakerLabel ? `${block.speakerLabel}: ` : ""}${block.text}`).join("\n\n")
+  const cues = blocks.map((block, index) => {
+    const text = escapeSubtitleText(block.text)
+    const payload = block.speakerLabel ? `<v ${escapeSubtitleText(block.speakerLabel)}>${text}</v>` : text
+    return `${index + 1}\n${formatSubtitleTime(block.startTimeMs!)} --> ${formatSubtitleTime(block.endTimeMs!)}\n${payload}`
+  })
+  return `WEBVTT\n\n${cues.join("\n\n")}`
+}
+
+function escapeSubtitleText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }
