@@ -10,7 +10,7 @@ description = "Local-only, reproducible voice blend feasibility evaluation."
 dependencies = []
 
 [project.optional-dependencies]
-worker = ["fastapi>=0.124,<1", "uvicorn>=0.38,<1"]
+worker = ["fastapi==0.165.0", "starlette==1.10.0", "uvicorn==0.55.0"]
 
 [project.scripts]
 voice-lab-worker = "voice_lab.worker_cli:main"
