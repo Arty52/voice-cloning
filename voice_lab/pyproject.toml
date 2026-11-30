@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling>=1.28"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-lab-evaluation"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Local-only, reproducible voice blend feasibility evaluation."
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voice_lab"]
