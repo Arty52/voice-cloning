@@ -22,6 +22,8 @@ type Props = {
 export function DialogueSource({ timed = false, expanded, hasRows, disabled, text, textRef, onExpandedChange, onTextChange, onImport }: Props) {
   const trigger = useRef<HTMLButtonElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  const sourceSize = timed ? new TextEncoder().encode(text).length : text.length
+  const sourceLimit = timed ? MAX_SUBTITLE_FILE_BYTES : MAX_SPEECH_TEXT_LENGTH
   useLayoutEffect(() => {
     if (!expanded && content.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
   }, [expanded])
@@ -41,12 +43,13 @@ export function DialogueSource({ timed = false, expanded, hasRows, disabled, tex
           <Field>
             <div className="flex justify-between gap-3">
               <FieldLabel htmlFor="speech-text">Script Source</FieldLabel>
-              <span className="font-mono text-xs text-muted-foreground">{text.length}/{timed ? MAX_SUBTITLE_FILE_BYTES : MAX_SPEECH_TEXT_LENGTH}</span>
+              <span className="font-mono text-xs text-muted-foreground">{sourceSize}/{sourceLimit}{timed ? " UTF-8 Bytes" : ""}</span>
             </div>
-            <Textarea disabled={disabled} id="speech-text" className="max-h-none overflow-hidden" maxLength={timed ? MAX_SUBTITLE_FILE_BYTES : MAX_SPEECH_TEXT_LENGTH} onChange={event => onTextChange(event.target.value)} placeholder="Paste speaker-labeled dialogue here." ref={textRef} rows={4} value={text} />
+            <Textarea disabled={disabled} id="speech-text" className="max-h-none overflow-hidden" maxLength={timed ? undefined : MAX_SPEECH_TEXT_LENGTH} onChange={event => onTextChange(event.target.value)} placeholder="Paste speaker-labeled dialogue here." ref={textRef} rows={4} value={text} />
+            {sourceSize > sourceLimit ? <p role="alert" className="text-sm text-destructive">{timed ? "Subtitle source must be 128 KB or smaller." : "Script source exceeds the character limit."}</p> : null}
             <FieldDescription>{timed ? "Edit subtitle timestamps or character labels here and reimport. Row edits do not change this source." : "Import speaker-labeled text into editable rows. Row edits do not change this source."}</FieldDescription>
           </Field>
-          <Button className="mt-3" disabled={disabled || !text.trim()} onClick={onImport} type="button" variant="secondary" size="sm">
+          <Button className="mt-3" disabled={disabled || !text.trim() || sourceSize > sourceLimit} onClick={onImport} type="button" variant="secondary" size="sm">
             <Sparkles aria-hidden="true" />{hasRows ? "Reimport Dialogue" : "Import Dialogue"}
           </Button>
         </div>
