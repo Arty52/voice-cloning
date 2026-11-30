@@ -361,6 +361,8 @@ class SpeechJobSegment:
     cache_state: str | None = None
     result_sha256: str | None = None
     error: str | None = None
+    start_time_ms: int | None = None
+    end_time_ms: int | None = None
 
 
 @dataclass(frozen=True)

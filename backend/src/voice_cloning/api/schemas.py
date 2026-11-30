@@ -66,6 +66,8 @@ class SavePreparedCandidateVoicesRequest(BaseModel):
 
 
 class SpeechJobSegmentRequest(BaseModel):
+    startTimeMs: int | None = Field(default=None, strict=True)
+    endTimeMs: int | None = Field(default=None, strict=True)
     clientSegmentId: str | None = None
     text: str
     voiceId: str

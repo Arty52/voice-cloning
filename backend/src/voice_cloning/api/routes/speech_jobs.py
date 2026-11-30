@@ -35,6 +35,8 @@ def create_speech_jobs_router(
                 segments=tuple(
                     SpeechJobSegmentInput(
                         client_segment_id=segment.clientSegmentId,
+                        start_time_ms=segment.startTimeMs,
+                        end_time_ms=segment.endTimeMs,
                         text=segment.text,
                         voice_id=segment.voiceId,
                         assignment_kind=segment.assignmentKind,
