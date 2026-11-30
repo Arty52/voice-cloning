@@ -46,8 +46,9 @@ def summarize(report: dict, review: dict | None = None) -> dict:
             and item["renderSeconds"] > 0]
     # Normalize the provisional 15-second/30-second target by output duration.
     warm_rates = [item["renderSeconds"] / item["durationSeconds"] for item in records
-                  if item.get("condition") == "warm-process" and item.get("renderSeconds", 0) > 0
-                  and item.get("durationSeconds", 0) > 0]
+                  if item.get("condition") == "warm-process"
+                  and all(type(item.get(field)) in (int, float) and math.isfinite(item[field]) and item[field] > 0
+                          for field in ("renderSeconds", "durationSeconds"))]
     if not warm_rates or percentile(warm_rates, .95) > 2:
         reasons.append("The provisional warm rendering target is not met.")
     asr_coverage = sum(type(item.get("asr", {}).get("wer")) in (int, float)

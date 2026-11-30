@@ -199,3 +199,11 @@ def test_only_one_accepted_pair_does_not_qualify(tmp_path, fake_normalization):
     review["pairs"]["pair-2"]["stable"] = False
     review["pairs"]["pair-3"]["accepted"] = None
     assert not summarize(report, review)["passed"]
+
+
+@pytest.mark.parametrize("value", ["invalid", None, [], True, float("nan"), float("inf")])
+def test_gate_fails_closed_on_invalid_warm_timings(value):
+    report = {"records": [{"id": "one", "condition": "warm-process", "renderSeconds": value, "durationSeconds": value}]}
+    result = summarize(report)
+    assert not result["passed"] and result["invalidRenders"] == 1
+    assert result["warmP95RealTimeFactor"] is None
