@@ -1,5 +1,5 @@
 """Offline inference adapters. Heavy dependencies load only inside their engine."""
-from importlib.metadata import distribution, version
+from importlib.metadata import PackageNotFoundError, distribution, version
 import json
 from pathlib import Path
 import threading
@@ -24,7 +24,11 @@ class QwenEngine:
     id = "qwen-mlx"
 
     def __init__(self, root: Path):
-        if version("mlx-audio") != "0.6.9":
+        try:
+            installed_version = version("mlx-audio")
+        except PackageNotFoundError:
+            installed_version = None
+        if installed_version != "0.6.9":
             raise ValueError("The evaluated Qwen adapter requires mlx-audio 0.6.9.")
         path = prepared_path(root, QWEN)
         from mlx_audio.tts.utils import load_model
@@ -75,7 +79,10 @@ class OpenVoiceEngine:
     id = "openvoice-v2"
 
     def __init__(self, root: Path):
-        provenance = json.loads(distribution("myshell-openvoice").read_text("direct_url.json") or "{}")
+        try:
+            provenance = json.loads(distribution("myshell-openvoice").read_text("direct_url.json") or "{}")
+        except (PackageNotFoundError, json.JSONDecodeError):
+            provenance = {}
         if provenance.get("url") != f"https://github.com/myshell-ai/OpenVoice/archive/{OPENVOICE_SOURCE_REVISION}.zip":
             raise ValueError("Install the pinned OpenVoice source archive before evaluation.")
         converter = prepared_path(root, OPENVOICE) / "converter"

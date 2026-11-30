@@ -18,8 +18,10 @@ def fingerprint(path: Path) -> str:
 
 def normalize_source(source: Path, destination: Path, ffmpeg: str = "ffmpeg") -> dict:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    original_fingerprint = fingerprint(source) if source.is_file() else None
     try:
+        if not source.is_file():
+            raise OSError("A regular source file is required.")
+        original_fingerprint = fingerprint(source)
         subprocess.run(
             [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
              "-i", str(source), "-t", "20", "-ac", "1", "-ar", "24000",
@@ -34,13 +36,14 @@ def normalize_source(source: Path, destination: Path, ffmpeg: str = "ffmpeg") ->
         if duration < 3 or not samples or max(abs(x) for x in samples) < 32:
             destination.unlink(missing_ok=True)
             raise ValueError("Source must contain at least three seconds of non-silent audio.")
+        if fingerprint(source) != original_fingerprint:
+            destination.unlink(missing_ok=True)
+            raise ValueError("Source changed during preparation; retry with a stable file.")
+        prepared_fingerprint = fingerprint(destination)
     except (subprocess.SubprocessError, wave.Error, OSError) as exc:
         destination.unlink(missing_ok=True)
         raise ValueError("Could not prepare source audio; check FFmpeg and the source file.") from exc
-    if fingerprint(source) != original_fingerprint:
-        destination.unlink(missing_ok=True)
-        raise ValueError("Source changed during preparation; retry with a stable file.")
-    return {"originalSha256": original_fingerprint, "preparedSha256": fingerprint(destination),
+    return {"originalSha256": original_fingerprint, "preparedSha256": prepared_fingerprint,
             "durationSeconds": duration, "sampleRateHz": 24000, "excerptStartSeconds": 0}
 
 

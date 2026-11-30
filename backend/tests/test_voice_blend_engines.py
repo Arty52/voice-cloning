@@ -88,3 +88,22 @@ def test_failed_normalization_does_not_keep_partial_file(tmp_path):
     with pytest.raises(ValueError, match="Could not prepare"):
         normalize_source(Path("private-source.wav"), output, ffmpeg="/does/not/exist")
     assert not output.exists()
+
+
+@pytest.mark.parametrize("engine", ["qwen-mlx", "openvoice-v2"])
+def test_missing_optional_engine_packages_have_actionable_errors(tmp_path, monkeypatch, engine):
+    from importlib.metadata import PackageNotFoundError
+    def missing(*args):
+        raise PackageNotFoundError("missing")
+    monkeypatch.setattr("voice_lab.engines.version", missing)
+    monkeypatch.setattr("voice_lab.engines.distribution", missing)
+    with pytest.raises(ValueError, match="requires|Install"):
+        create_engine(engine, tmp_path)
+
+
+def test_non_file_source_is_rejected_before_ffmpeg(tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("FFmpeg must not receive a directory")
+    monkeypatch.setattr("voice_lab.media.subprocess.run", unexpected)
+    with pytest.raises(ValueError, match="Could not prepare"):
+        normalize_source(tmp_path, tmp_path / "output.wav")
