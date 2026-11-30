@@ -1,6 +1,6 @@
 # Voice Lab Delivery Roadmap
 
-The agreed feature is an optional **Voice Lab** workflow between **Voices** and **Generate Speech**. It creates reusable engine-backed voices from existing library entries. English and this Apple Silicon Mac are the initial qualification target. The complete scope remains gated on useful identity blending.
+The agreed feature is an optional **Voice Lab** workflow between **Voices** and **Generate Speech**. It creates reusable engine-backed voices from existing library entries. English and this Apple Silicon Mac are the initial qualification target. The identity-blending listening gate has passed and the implementation is delivered as the layered draft PR stack below.
 
 | PR | Layer | Atomic Commits | Additional Validation |
 | --- | --- | --- | --- |
@@ -27,6 +27,12 @@ Each PR uses a branch and draft PR, includes focused tests with its atomic commi
 - Extend existing shared playback ownership and smart-hook/presentational boundaries. Preserve app styling, ports 4340/6420, private runtime storage, and server-side key boundaries.
 - Audit Audio/UI before adopting individual controls: its current beta kernel is a maintenance dependency. Keep local sliders when the audit does not justify replacement.
 
-Independent cadence/trait transfer, live microphone conversion, singing, detailed acoustic curves, and new voices from descriptions remain later work. The [feasibility gate](VOICE_BLEND_EVALUATION.md) must be completed before PR 2 begins.
+Independent cadence/trait transfer, live microphone conversion, singing, detailed acoustic curves, and new voices from descriptions remain later work. The [feasibility gate](VOICE_BLEND_EVALUATION.md) was completed before persistence and application work began.
 
 The initial Qwen gate has passed: the user accepted two source pairs after listening to the three passages. See [M2 Max Results](benchmarks/VOICE_BLEND_M2_MAX.md). OpenVoice remains an evaluation comparison, not the selected production engine.
+
+## Review Stack
+
+Engine [#218](https://github.com/Arty52/voice-cloning/pull/218) → evaluation [#219](https://github.com/Arty52/voice-cloning/pull/219) → persistence [#220](https://github.com/Arty52/voice-cloning/pull/220) → worker [#221](https://github.com/Arty52/voice-cloning/pull/221) → DSP [#222](https://github.com/Arty52/voice-cloning/pull/222) → remix adapter [#223](https://github.com/Arty52/voice-cloning/pull/223) → preview/save API [#224](https://github.com/Arty52/voice-cloning/pull/224) → generation [#225](https://github.com/Arty52/voice-cloning/pull/225) → playback [#226](https://github.com/Arty52/voice-cloning/pull/226) → shaping workspace [#227](https://github.com/Arty52/voice-cloning/pull/227) → creation workflows.
+
+Copilot is requested on every PR. Valid findings are fixed in their originating layer, replied to, and resolved before finalization. These PRs remain unmerged while review is in progress. See [Voice Lab](VOICE_LAB.md) for the implemented workflow and its limits.
