@@ -433,6 +433,8 @@ def _speech_segment_from_payload(payload: Mapping[str, Any]) -> SpeechJobSegment
         voice_settings=_optional_dict(payload.get("voice_settings")),
         status=cast(SpeechSegmentStatus, payload.get("status", "pending")),
         generation_count=int(payload.get("generation_count", 0)),
+        start_time_ms=_optional_int(payload.get("start_time_ms")),
+        end_time_ms=_optional_int(payload.get("end_time_ms")),
         character_count=_optional_int(payload.get("character_count")),
         request_id=_optional_str(payload.get("request_id")),
         cache_state=_optional_str(payload.get("cache_state")),

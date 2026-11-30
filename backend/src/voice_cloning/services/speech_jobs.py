@@ -19,6 +19,7 @@ from ..samples import sample_hash
 from ..voice_library import VoiceLibrary
 from .cancellation import cancel_and_drain_task
 from .speech import SpeechServiceError, generate_speech
+from .speech_timing import validate_cue_windows
 from .speech_revisions import SpeechSegmentReplacement, revision_segments
 from .speech_audio import (
     SPEECH_RESULT_FILENAME,
@@ -493,6 +494,11 @@ class SpeechJobService:
         if "".join(segment.text for segment in segments) != text:
             raise SpeechJobServiceError("Speech segments must exactly match the submitted text.", 422)
 
+        try:
+            validate_cue_windows([(segment.start_time_ms, segment.end_time_ms) for segment in segments])
+        except ValueError as exc:
+            raise SpeechJobServiceError(str(exc), 422) from exc
+
         resolved_segments: list[SpeechJobSegment] = []
         seen_ids: set[str] = set()
         for index, segment in enumerate(segments):
@@ -511,6 +517,8 @@ class SpeechJobService:
                     voice_name=asset.name,
                     assignment_kind=segment.assignment_kind,
                     voice_settings=_copy_voice_settings(segment_voice_settings),
+                    start_time_ms=segment.start_time_ms,
+                    end_time_ms=segment.end_time_ms,
                 )
             )
         return tuple(resolved_segments)
@@ -595,8 +603,12 @@ class SpeechJobSegmentInput:
         voice_id: str,
         assignment_kind: SpeechSegmentAssignmentKind,
         client_segment_id: str | None = None,
+        start_time_ms: int | None = None,
+        end_time_ms: int | None = None,
         voice_settings: Mapping[str, Any] | None = None,
     ) -> None:
+        self.start_time_ms = start_time_ms
+        self.end_time_ms = end_time_ms
         self.client_segment_id = client_segment_id
         self.text = text
         self.voice_id = voice_id

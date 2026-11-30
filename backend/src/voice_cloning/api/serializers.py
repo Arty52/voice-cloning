@@ -525,6 +525,8 @@ def speech_job_segment_payload(segment: SpeechJobSegment) -> dict[str, object]:
         "voiceSettings": segment.voice_settings,
         "status": segment.status,
         "generationCount": segment.generation_count,
+        "startTimeMs": segment.start_time_ms,
+        "endTimeMs": segment.end_time_ms,
         "characterCount": segment.character_count,
         "requestId": segment.request_id,
         "cacheState": segment.cache_state,
