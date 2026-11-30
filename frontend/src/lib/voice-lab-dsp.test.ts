@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { ShapedPlayback } from "./voice-lab-dsp"
+import createStretch from "signalsmith-stretch"
 import { DEFAULT_ACOUSTICS } from "./voice-lab-acoustics"
 
 const stretch = vi.hoisted(() => ({ configure: vi.fn(), addBuffers: vi.fn(), schedule: vi.fn(), stop: vi.fn(),
@@ -85,5 +86,13 @@ it("reports failed scheduling without reporting successful completion", async ()
   expect(onError).toHaveBeenCalledWith(expect.any(Error))
   expect(onTime).not.toHaveBeenCalledWith(expect.any(Number), true)
   expect(playback.isPlaying).toBe(false)
+  playback.dispose()
+})
+
+
+it("keeps the input slot required by buffered playback while the worklet is inactive", async () => {
+  const f = fixture()
+  const playback = await f.create()
+  expect(createStretch).toHaveBeenCalledWith(f.context, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
   playback.dispose()
 })

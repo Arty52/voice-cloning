@@ -30,7 +30,9 @@ export class ShapedPlayback {
   static async create(context: AudioContext, buffer: AudioBuffer, onTime: (position: number, ended: boolean) => void, destination: AudioNode = context.destination, onError: (error: unknown) => void = () => {}) {
     if (buffer.sampleRate !== context.sampleRate) throw new Error("Decode audio at the playback context sample rate.")
     const { default: createStretch } = await import("signalsmith-stretch")
-    const stretch = await createStretch(context, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] })
+    // Buffered playback still needs an unconnected input slot: the worklet
+    // reads inputList[0] while inactive, including before play and after pause.
+    const stretch = await createStretch(context, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
     try {
       await stretch.configure({ preset: "default" })
       // Native rendering uses mono too. Preserve original samples when the source is mono.
