@@ -947,3 +947,9 @@ Regeneration increments the segment `generationCount`, refreshes the segment and
 Bulk voice regeneration requires an idle successful job and at least one successful segment using that voice. It returns `409` while a job is running or before the job succeeds, and `404` when the job has no successful segments for the requested voice.
 
 Speech jobs keep runtime files under ignored `storage/speech-jobs/`. Segment generation reuses the normal provider clone cache. Final assembly requires FFmpeg through `SAMPLE_PROCESSING_FFMPEG_COMMAND`; Docker includes FFmpeg by default, and host development must have the command available on `PATH` or configured with an absolute path. Combined multi-voice results use the job's effective `segmentGapMs`; when the request omits it, the backend default comes from `SPEECH_JOB_SEGMENT_GAP_MS` and defaults to `250`.
+
+### Timed Speech Segments
+
+`POST /api/speech/jobs` accepts optional integer `startTimeMs` and `endTimeMs` on each segment. If either timestamp is supplied, every segment must supply both. Windows must be ordered, non-overlapping, have positive durations, and end within one hour; at most 500 timed segments are accepted. Existing text limits still apply. Invalid timelines return 422 before synthesis.
+
+Timed jobs preserve leading silence and cue gaps. Short speech is padded with silence; speech longer than its window is sped up with pitch-preserving FFmpeg tempo filters. The final audio ends at the last cue end (subject to MP3 container padding). `segmentGapMs` does not affect timed jobs. Original segment previews remain at their generated speed; only the combined result is fitted to the timeline. Revisions and regeneration retain the original windows. Job responses and durable job metadata include both timestamp fields; older untimed jobs return null timestamps.

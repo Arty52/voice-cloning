@@ -43,3 +43,41 @@ def test_persisted_segment_and_public_payload_preserve_timing():
     old_payload = asdict(segment)
     del old_payload["start_time_ms"], old_payload["end_time_ms"]
     assert _speech_segment_from_payload(old_payload).start_time_ms is None
+
+
+def test_timed_api_routes_and_revisions_keep_windows_and_validate_before_provider(tmp_path):
+    from fastapi.testclient import TestClient
+    from test_api import wait_for_speech_job
+    from test_speech_revisions import make_service
+    from voice_cloning.api import create_app
+    from voice_cloning.providers import ProviderRegistry
+
+    service, provider, assembly = make_service(tmp_path)
+    timed_calls = []
+    async def assemble_timed(paths, output, *, windows):
+        timed_calls.append(windows)
+        output.write_bytes(b"timed")
+    assembly.assemble_timed = assemble_timed
+    app = create_app(settings=service.settings, provider_registry=ProviderRegistry([provider]),
+                     voice_cache=service.voice_cache, voice_library=service.voice_library, speech_job_service=service)
+    with TestClient(app) as client:
+        invalid = client.post("/api/speech/jobs", json={"text": "Hi", "defaultVoiceId": "default", "segments": [
+            {"text": "Hi", "voiceId": "default", "startTimeMs": 1000, "endTimeMs": 999}
+        ]})
+        assert invalid.status_code == 422
+        assert not provider.speech_requests
+        assert not list(service.jobs_dir.iterdir())
+        response = client.post("/api/speech/jobs", json={"text": "Hi", "defaultVoiceId": "default", "segments": [
+            {"clientSegmentId": "cue-1", "text": "Hi", "voiceId": "default", "startTimeMs": 2800, "endTimeMs": 8000}
+        ]})
+        assert response.status_code == 202
+        job = wait_for_speech_job(client, response.json()["job"]["id"])
+        assert job["segments"][0]["startTimeMs"] == 2800
+        revision = client.post(f"/api/speech/jobs/{job['id']}/revisions", json={"segments": [
+            {"segmentId": "cue-1", "text": "Hello", "voiceId": "default", "voiceSettings": {}}
+        ]})
+        assert revision.status_code == 202
+        revised = wait_for_speech_job(client, revision.json()["job"]["id"])
+        assert revised["segments"][0]["endTimeMs"] == 8000
+        assert timed_calls == [((2800, 8000),), ((2800, 8000),)]
+        assert assembly.calls == []

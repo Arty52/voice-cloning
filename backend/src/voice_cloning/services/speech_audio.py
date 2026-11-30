@@ -22,6 +22,14 @@ class SpeechAudioProcessor:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
+    async def assemble_timed(
+        self, segment_paths: tuple[Path, ...], output_path: Path,
+        *, windows: tuple[tuple[int, int], ...],
+    ) -> None:
+        from .timed_speech_audio import assemble_timed_speech
+
+        await assemble_timed_speech(self.settings, segment_paths, output_path, windows)
+
     async def concatenate(
         self,
         segment_paths: tuple[Path, ...],

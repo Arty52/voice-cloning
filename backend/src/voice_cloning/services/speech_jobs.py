@@ -460,11 +460,12 @@ class SpeechJobService:
         job = self.get_job(job_id)
         segment_paths = tuple(self._segment_path(job_id, segment.id) for segment in job.segments)
         self._update_job(job_id, active_segment_id=None)
-        await self.audio_processor.concatenate(
-            segment_paths,
-            self._job_dir(job_id) / SPEECH_RESULT_FILENAME,
-            segment_gap_ms=job.segment_gap_ms,
-        )
+        output_path = self._job_dir(job_id) / SPEECH_RESULT_FILENAME
+        if job.segments[0].start_time_ms is not None:
+            windows = tuple((segment.start_time_ms, segment.end_time_ms) for segment in job.segments)
+            await self.audio_processor.assemble_timed(segment_paths, output_path, windows=windows)
+        else:
+            await self.audio_processor.concatenate(segment_paths, output_path, segment_gap_ms=job.segment_gap_ms)
         result_content = (self._job_dir(job_id) / SPEECH_RESULT_FILENAME).read_bytes()
         self._update_job(
             job_id,
