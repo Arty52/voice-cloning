@@ -675,6 +675,10 @@ describe("SpeechInputPanel voice assignments", () => {
     expect(alert).toHaveTextContent("Script Restored With Missing Voices")
     expect(alert).toHaveTextContent("Villain no longer exists, so the current source voice was kept.")
   })
+  it("disables subtitle selection while restoring a dialogue draft", () => {
+    renderPanel({ onImportSubtitle: vi.fn(), generationBar: { isRestoring: true } })
+    expect(screen.getByLabelText("Import Subtitles")).toBeDisabled()
+  })
 
   it("shows enabled natural handoffs when voice assignments exist", async () => {
     const user = userEvent.setup()

@@ -204,7 +204,7 @@ export function SpeechInputPanel({
         </Button> : null}
       </div>
 
-      {onImportSubtitle ? <SubtitleImport disabled={isGenerating} isReading={isReadingSubtitle} onFileSelect={onImportSubtitle} /> : null}
+      {onImportSubtitle ? <SubtitleImport disabled={isGenerating || Boolean(generationBar?.isRestoring)} isReading={isReadingSubtitle} onFileSelect={onImportSubtitle} /> : null}
       {isDialogueMode && dialogue.isTimed ? (
         <Alert className="mb-4">
           <AlertTitle>Subtitle Timing</AlertTitle>
