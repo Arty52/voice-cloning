@@ -1,3 +1,4 @@
+import type { VoiceDefinition } from "@/lib/voice-definition"
 import type { FormEvent } from "react"
 
 export type RequestStatus = "idle" | "generating" | "success" | "error" | "canceled"
@@ -109,6 +110,7 @@ export type VoicePreset = {
 }
 
 export type VoiceAsset = {
+  voiceDefinition?: VoiceDefinition | null
   id: string
   name: string
   filePath: string
@@ -390,6 +392,9 @@ export type SampleProcessingJobResponse = {
 }
 
 export type SpeechJobSegment = {
+  providerId?: string | null
+  modelId?: string | null
+  voiceDefinition?: VoiceDefinition | null
   startTimeMs?: number | null
   endTimeMs?: number | null
   id: string
@@ -515,6 +520,7 @@ export type GeneratedAudioAdjustedSetting = {
 }
 
 export type GeneratedAudioTuningMetadata = {
+  voiceDefinition?: VoiceDefinition | null
   adjustedSettings: GeneratedAudioAdjustedSetting[]
   mode: GeneratedAudioTuningMode
   presetId: string | null
@@ -525,6 +531,9 @@ export type GeneratedAudioTuningMetadata = {
 }
 
 export type GeneratedAudioMultiVoiceSegmentMetadata = {
+  providerId?: string | null
+  modelId?: string | null
+  voiceDefinition?: VoiceDefinition | null
   startTimeMs?: number | null
   endTimeMs?: number | null
   id: string

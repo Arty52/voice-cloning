@@ -120,6 +120,7 @@ export function buildGeneratedAudioMultiVoiceMetadata(
       voiceId: segment.voiceId,
       voiceName: segment.voiceName,
       voiceSettings: segment.voiceSettings,
+      ...(segment.voiceDefinition ? { voiceDefinition: segment.voiceDefinition, providerId: segment.providerId, modelId: segment.modelId } : {}),
       ...copySubtitleTiming(segment),
     })),
     ...(tuningSummaries.length > 0 ? { tuningSummaries } : {}),

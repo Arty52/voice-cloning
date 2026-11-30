@@ -1,3 +1,4 @@
+import type { VoiceDefinition } from "@/lib/voice-definition"
 import type {
   ModelOption,
   ModelsResponse,
@@ -182,6 +183,8 @@ export type RegenerateSpeechJobVoiceRequest = {
 export type SpeechApiResult =
   | { status: "canceled" }
   | {
+      providerId?: string | null
+      voiceDefinition?: VoiceDefinition | null
       appVoiceId: string | null
       blob: Blob
       cacheState: string | null
@@ -503,6 +506,8 @@ export async function createSpeech({
   const blob = await response.blob()
   return {
     appVoiceId: response.headers.get("X-App-Voice-Id"),
+    providerId: response.headers.get("X-Provider-Id"),
+    voiceDefinition: JSON.parse(response.headers.get("X-Voice-Definition") || "null") as VoiceDefinition | null,
     blob,
     cacheState: response.headers.get("X-Voice-Cache"),
     characterCount: parseNullableInt(response.headers.get("X-Character-Count")),
