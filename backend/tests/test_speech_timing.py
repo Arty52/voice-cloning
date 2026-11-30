@@ -81,3 +81,22 @@ def test_timed_api_routes_and_revisions_keep_windows_and_validate_before_provide
         assert revised["segments"][0]["endTimeMs"] == 8000
         assert timed_calls == [((2800, 8000),), ((2800, 8000),)]
         assert assembly.calls == []
+
+
+@pytest.mark.parametrize("timed_index", [0, 1])
+def test_rebuild_revalidates_all_restored_cues_before_choosing_assembly(tmp_path, timed_index):
+    import asyncio
+    from dataclasses import replace
+    from test_speech_revisions import make_service, generate_base
+    from voice_cloning.services.speech_audio import SpeechAudioProcessorError
+
+    async def scenario():
+        service, provider, assembly = make_service(tmp_path)
+        job = await generate_base(service, provider, 2)
+        segments = list(job.segments)
+        segments[timed_index] = replace(segments[timed_index], start_time_ms=100, end_time_ms=1000)
+        service._jobs[job.id] = replace(job, segments=tuple(segments))
+        with pytest.raises(SpeechAudioProcessorError, match="Every timed speech segment"):
+            await service._rebuild_result(job.id)
+        assert len(assembly.calls) == 1
+    asyncio.run(scenario())
