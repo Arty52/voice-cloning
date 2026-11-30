@@ -1,0 +1,80 @@
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { beforeEach, afterEach, expect, it, vi } from "vitest"
+import { useVoiceLab } from "./use-voice-lab"
+import { voiceLabApi, type VoiceLabPreview } from "@/lib/voice-lab-api"
+import { DEFAULT_ACOUSTICS } from "@/lib/voice-lab-acoustics"
+import { EMPTY_LAB_DRAFT, VOICE_LAB_DRAFT_KEY, readVoiceLabDraft } from "@/lib/voice-lab-draft"
+import type { VoiceAsset } from "@/types"
+vi.mock("@/lib/voice-lab-api", () => ({ voiceLabApi: { capabilities: vi.fn(), start: vi.fn(), get: vi.fn(), remove: vi.fn(), audio: vi.fn(), save: vi.fn() } }))
+const playback = vi.hoisted(() => ({ snapshot: { source: null }, replaceSource: vi.fn(), dispatch: vi.fn() }))
+vi.mock("./use-playback-controller", () => ({ usePlaybackOwner: () => playback }))
+const voice = { id: "first", name: "First" } as VoiceAsset
+const job = { id: "a".repeat(32), status: "success", fingerprint: "b".repeat(64), error: null,
+  candidates: [{ id: "c".repeat(32), audioUrl: "/candidate", expiresAt: null }], request: EMPTY_LAB_DRAFT,
+  definition: { engine: "qwen-mlx" } } as VoiceLabPreview
+const options = { active: true, voices: [voice], selectedVoiceId: voice.id, providerKey: "private-key", onSaved: vi.fn() }
+beforeEach(() => {
+  localStorage.clear()
+  vi.mocked(voiceLabApi.capabilities).mockResolvedValue({ local: { ready: true, unavailableReason: null }, dspReady: true, remix: { available: true, unavailableReason: null } })
+  vi.mocked(voiceLabApi.start).mockResolvedValue(job)
+  vi.mocked(voiceLabApi.get).mockResolvedValue(job)
+  vi.mocked(voiceLabApi.audio).mockResolvedValue(new Blob(["wav"]))
+  vi.mocked(voiceLabApi.remove).mockResolvedValue()
+  vi.mocked(voiceLabApi.save).mockResolvedValue({ ...voice, id: "new", name: "New" })
+  vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() })
+})
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+
+it("edits acoustics without rendering again and saves the audition fingerprint", async () => {
+  const { result } = renderHook(() => useVoiceLab(options))
+  await waitFor(() => expect(result.current.canRender).toBe(true))
+  await act(() => result.current.render())
+  await waitFor(() => expect(result.current.audition?.url).toBe("blob:preview"))
+  act(() => { result.current.setAcoustics({ ...DEFAULT_ACOUSTICS, pitchSemitones: 2 }); result.current.setName("New") })
+  await act(() => result.current.save())
+  expect(voiceLabApi.start).toHaveBeenCalledOnce()
+  expect(voiceLabApi.save).toHaveBeenCalledWith(job.id, expect.objectContaining({ name: "New", expectedFingerprint: job.fingerprint,
+    acoustics: expect.objectContaining({ pitchSemitones: 2 }) }), "private-key")
+  expect(options.onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "new" }))
+  expect(localStorage.getItem(VOICE_LAB_DRAFT_KEY)).not.toContain("private-key")
+  act(() => result.current.changeIdentity({ text: "Changed text" }))
+  expect(result.current.audition).toBeNull()
+  expect(voiceLabApi.remove).toHaveBeenCalledWith(job.id, "private-key")
+})
+
+it("deletes a late preview after cancellation instead of reviving it", async () => {
+  let finish!: (value: VoiceLabPreview) => void
+  vi.mocked(voiceLabApi.start).mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  const { result } = renderHook(() => useVoiceLab(options))
+  let pending!: Promise<void>
+  act(() => { pending = result.current.render() })
+  act(() => result.current.cancel())
+  await act(async () => { finish(job); await pending })
+  expect(result.current.job).toBeNull()
+  expect(voiceLabApi.remove).toHaveBeenCalledWith(job.id, "private-key")
+})
+
+it("restores the saved draft and preview after reload", async () => {
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, name: "Draft", sourceVoiceId: voice.id, jobId: job.id, acoustics: { ...DEFAULT_ACOUSTICS, pace: .9 } }))
+  const { result, unmount } = renderHook(() => useVoiceLab(options))
+  await waitFor(() => expect(result.current.audition).not.toBeNull())
+  expect(result.current.draft.name).toBe("Draft")
+  expect(result.current.audition?.acoustics?.pace).toBe(.9)
+  unmount()
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview")
+})
+
+it("rejects malformed drafts and restores safe defaults", () => {
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, acoustics: { ...DEFAULT_ACOUSTICS, pace: 9 } }))
+  expect(readVoiceLabDraft()).toEqual(EMPTY_LAB_DRAFT)
+})
+
+it("invalidates account-bound previews when the provider key changes", async () => {
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, jobId: job.id }))
+  const { result, rerender } = renderHook(({ key }) => useVoiceLab({ ...options, providerKey: key }), { initialProps: { key: "first-key" } })
+  await waitFor(() => expect(result.current.audition).not.toBeNull())
+  rerender({ key: "second-key" })
+  await waitFor(() => expect(result.current.draft.jobId).toBeNull())
+  expect(result.current.audition).toBeNull()
+  expect(voiceLabApi.remove).toHaveBeenCalledWith(job.id, "first-key")
+})
