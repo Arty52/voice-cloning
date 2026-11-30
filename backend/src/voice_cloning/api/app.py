@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -21,6 +23,9 @@ from ..services.sample_processing import SampleProcessingService, SampleProcesso
 from ..services.speech_jobs import SpeechJobService
 from ..services.user_tuning_presets import UserTuningPresetService
 from ..services.voice_ingestion import VoiceIngestionService
+from ..services.recipe_rendering import RecipeRenderer
+from ..services.voice_lab import VoiceLabService
+from ..voice_lab_client import VoiceLabClient
 from ..voice_library import VoiceLibraryProtocol
 from ..voice_library_factory import create_voice_library
 from .routes.health import create_health_router
@@ -33,6 +38,7 @@ from .routes.speech import create_speech_router
 from .routes.speech_jobs import create_speech_jobs_router
 from .routes.voice_tuning_presets import create_voice_tuning_presets_router
 from .routes.voices import create_voices_router
+from .routes.voice_lab import create_voice_lab_router
 
 
 def create_app(
@@ -49,6 +55,7 @@ def create_app(
     generated_audio_export_service: GeneratedAudioExportService | None = None,
     app_settings_service: AppSettingsService | None = None,
     user_tuning_preset_service: UserTuningPresetService | None = None,
+    voice_lab_service: VoiceLabService | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_env()
     resolved_settings.ensure_runtime_directories()
@@ -91,7 +98,15 @@ def create_app(
         resolved_provider_registry,
     )
 
-    app = FastAPI(title="Local Voice Cloning API", version="0.1.0")
+    resolved_voice_lab = voice_lab_service or VoiceLabService(RecipeRenderer(
+        resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings)))
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        await resolved_voice_lab.close()
+
+    app = FastAPI(title="Local Voice Cloning API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_allowed_origins,
@@ -112,6 +127,7 @@ def create_app(
 
     app.include_router(create_health_router(resolved_settings, resolved_library, resolved_provider_registry))
     app.include_router(create_voices_router(resolved_library, resolved_provider_registry, resolved_voice_ingestion))
+    app.include_router(create_voice_lab_router(resolved_voice_lab))
     app.include_router(create_sample_processing_sources_router(resolved_sample_processing_media_sources))
     app.include_router(create_sample_processing_router(resolved_sample_processing))
     app.include_router(create_metadata_router(resolved_settings, resolved_provider_registry))
