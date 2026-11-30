@@ -63,3 +63,9 @@ it("round trips literal markup, entities, arrows, and unrestricted VTT character
   expect(parseSubtitleScript(archived, "script.vtt")).toEqual(blocks)
   expect(subtitleSource(parseSubtitleScript(archived, "script.vtt"))).toBe(archived)
 })
+
+it("rejects partially timed source reconstruction rather than dropping timing", () => {
+  const cue = parseSubtitleScript(srt(), "script.srt")[0]
+  expect(() => subtitleSource([{ ...cue, startTimeMs: undefined }])).toThrow("valid start and end")
+  expect(() => subtitleSource([{ ...cue, startTimeMs: undefined, endTimeMs: undefined }, cue])).toThrow("valid start and end")
+})
