@@ -12,6 +12,7 @@ export class ShapedPlayback {
   private drySource: AudioBufferSourceNode | null = null
   private playbackRate = 1
   private playRequest = 0
+  private scheduleRequest = 0
 
   private constructor(
     private context: AudioContext,
@@ -23,9 +24,10 @@ export class ShapedPlayback {
     private dryGain: GainNode,
     private wetGain: GainNode,
     private onTime: (position: number, ended: boolean) => void,
+    private onError: (error: unknown) => void,
   ) {}
 
-  static async create(context: AudioContext, buffer: AudioBuffer, onTime: (position: number, ended: boolean) => void, destination: AudioNode = context.destination) {
+  static async create(context: AudioContext, buffer: AudioBuffer, onTime: (position: number, ended: boolean) => void, destination: AudioNode = context.destination, onError: (error: unknown) => void = () => {}) {
     if (buffer.sampleRate !== context.sampleRate) throw new Error("Decode audio at the playback context sample rate.")
     const { default: createStretch } = await import("signalsmith-stretch")
     const stretch = await createStretch(context, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] })
@@ -52,7 +54,7 @@ export class ShapedPlayback {
       wetGain.gain.value = 0
       stretch.connect(shelf).connect(attenuation).connect(limiter).connect(wetGain).connect(destination)
       dryGain.connect(destination)
-      return new ShapedPlayback(context, source, stretch, shelf, attenuation, limiter, dryGain, wetGain, onTime)
+      return new ShapedPlayback(context, source, stretch, shelf, attenuation, limiter, dryGain, wetGain, onTime, onError)
     } catch (error) {
       stretch.disconnect()
       stretch.port.close()
@@ -86,10 +88,11 @@ export class ShapedPlayback {
 
   pause() {
     this.playRequest++
+    this.scheduleRequest++
     this.position = this.currentTime
     this.playing = false
     this.stopDry()
-    if (!this.disposed) void this.stretch.stop()
+    if (!this.disposed) this.stopStretch()
   }
 
   seek(position: number) {
@@ -122,22 +125,32 @@ export class ShapedPlayback {
     }
   }
 
+  private stopStretch() {
+    // Stop can reject after the worklet port closes during replacement/disposal.
+    try { void Promise.resolve(this.stretch.stop()).catch(() => {}) } catch { /* already stopped */ }
+  }
+
   private schedule() {
+    const request = ++this.scheduleRequest
     this.stopDry()
     const bypass = isAcousticBypass(this.settings) && this.playbackRate === 1
     this.dryGain.gain.setTargetAtTime(bypass ? 1 : 0, this.context.currentTime, .01)
     this.wetGain.gain.setTargetAtTime(bypass ? 0 : 1, this.context.currentTime, .01)
     this.shelf.gain.setTargetAtTime(this.settings.brightnessDb, this.context.currentTime, .01)
     if (bypass) {
-      void this.stretch.stop()
+      this.stopStretch()
       this.drySource = this.context.createBufferSource()
       this.drySource.buffer = this.buffer
       this.drySource.connect(this.dryGain)
       this.drySource.start(0, this.position)
     } else {
-      void this.stretch.schedule({ active: true, input: this.position, output: this.context.currentTime,
+      void Promise.resolve(this.stretch.schedule({ active: true, input: this.position, output: this.context.currentTime,
         rate: this.settings.pace * this.playbackRate, semitones: this.settings.pitchSemitones,
-        tonalityHz: 8000, formantSemitones: this.settings.formantSemitones, formantCompensation: true, formantBaseHz: 200 })
+        tonalityHz: 8000, formantSemitones: this.settings.formantSemitones, formantCompensation: true, formantBaseHz: 200 })).catch((error) => {
+          if (this.disposed || request !== this.scheduleRequest) return
+          this.pause()
+          this.onError(error)
+        })
     }
   }
 

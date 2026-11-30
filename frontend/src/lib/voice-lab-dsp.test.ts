@@ -61,3 +61,29 @@ it("reports end once and releases the monitoring timer", async () => {
   playback.dispose()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+
+it("handles a worklet stop rejection during pause and disposal", async () => {
+  const f = fixture()
+  const playback = await f.create()
+  stretch.stop.mockRejectedValue(new Error("Worklet closed"))
+  playback.pause()
+  playback.dispose()
+  await Promise.resolve()
+  expect(playback.isPlaying).toBe(false)
+  stretch.stop.mockReset()
+})
+
+
+it("reports failed scheduling without reporting successful completion", async () => {
+  const f = fixture(), onTime = vi.fn(), onError = vi.fn()
+  const playback = await ShapedPlayback.create(f.context as unknown as AudioContext, f.buffer as unknown as AudioBuffer, onTime, undefined, onError)
+  stretch.schedule.mockRejectedValueOnce(new Error("Worklet unavailable"))
+  playback.setSettings({ ...DEFAULT_ACOUSTICS, pitchSemitones: 1 })
+  await playback.play()
+  await Promise.resolve()
+  expect(onError).toHaveBeenCalledWith(expect.any(Error))
+  expect(onTime).not.toHaveBeenCalledWith(expect.any(Number), true)
+  expect(playback.isPlaying).toBe(false)
+  playback.dispose()
+})
