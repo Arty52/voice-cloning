@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react"
+import { useLayoutEffect } from "react"
 import { describe, expect, it, vi } from "vitest"
 import { useSubtitleImport } from "./use-subtitle-import"
 
@@ -10,6 +11,20 @@ function file(name = "test.srt", text = source) {
 }
 
 describe("subtitle file reads", () => {
+  it("observes the committed disabled state before passive effects run", () => {
+    const onImport = vi.fn(), onError = vi.fn()
+    const subtitle = file()
+    const { rerender } = renderHook(({ disabled }) => {
+      const importer = useSubtitleImport({ disabled, onImport, onError })
+      useLayoutEffect(() => {
+        if (disabled) void importer.importFile(subtitle)
+      }, [disabled, importer])
+    }, { initialProps: { disabled: false } })
+    rerender({ disabled: true })
+    expect(subtitle.arrayBuffer).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onImport).not.toHaveBeenCalled()
+  })
   it("imports validated UTF-8 text and reports empty or oversized files", async () => {
     const onImport = vi.fn(), onError = vi.fn()
     const { result } = renderHook(() => useSubtitleImport({ disabled: false, onImport, onError }))

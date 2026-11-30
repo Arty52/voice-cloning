@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { MAX_SUBTITLE_FILE_BYTES, parseSubtitleScript } from "@/lib/subtitle-script"
 
 /** Owns local file reads and discards stale results when another file or workflow wins. */
@@ -10,7 +10,7 @@ export function useSubtitleImport({ disabled, onImport, onError }: {
   const [isReading, setIsReading] = useState(false)
   const version = useRef(0)
   const latest = useRef({ disabled, onImport, onError })
-  useEffect(() => { latest.current = { disabled, onImport, onError } })
+  useLayoutEffect(() => { latest.current = { disabled, onImport, onError } })
   useEffect(() => () => { version.current += 1 }, [])
 
   async function importFile(file: File) {
