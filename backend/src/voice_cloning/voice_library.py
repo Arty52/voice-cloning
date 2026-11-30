@@ -10,6 +10,7 @@ from typing import Any, Mapping, Protocol, get_args
 from fastapi import HTTPException, UploadFile
 
 from .config import Settings
+from .voice_recipes import VoiceDefinition
 from .models import (
     DEFAULT_VOICE_PRESET_ID,
     SampleProcessingPresetId,
@@ -102,6 +103,7 @@ class VoiceLibraryProtocol(Protocol):
         sample: VoiceSample,
         processing_steps: tuple[VoiceProcessingStep, ...],
         voice_preset_id: str | None = None,
+        voice_definition: VoiceDefinition | None = None,
     ) -> VoiceAsset: ...
 
     def rename_asset(self, voice_id: str, name: str) -> dict[str, object]: ...
@@ -150,6 +152,8 @@ class VoiceLibrary:
 
     def get_sample(self, voice_id: str) -> VoiceSample:
         asset = self.get_asset(voice_id)
+        if asset.voice_definition:
+            raise HTTPException(status_code=422, detail="Saved Voice Lab voices must use their recipe engine.")
         return load_sample_file(self.resolve_asset_path(asset), asset.content_type)
 
     def resolve_asset_path(self, asset: VoiceAsset) -> Path:
@@ -366,7 +370,9 @@ class VoiceLibrary:
         sample: VoiceSample,
         processing_steps: tuple[VoiceProcessingStep, ...],
         voice_preset_id: str | None = None,
+        voice_definition: VoiceDefinition | None = None,
     ) -> VoiceAsset:
+        self.validate_recipe_sources(voice_definition)
         display_name = name.strip()
         if not display_name:
             raise HTTPException(status_code=422, detail="Voice name is required.")
@@ -398,12 +404,32 @@ class VoiceLibrary:
             sample_mode="excerpt",
             voice_preset_id=resolved_voice_preset_id,
             processing_steps=processing_steps,
+            voice_definition=voice_definition,
         )
         manifest["voices"].append(self._asset_to_payload(asset))
         if not manifest.get("defaultVoiceId"):
             manifest["defaultVoiceId"] = asset.id
-        self._write_manifest(manifest)
+        try:
+            self._write_manifest(manifest)
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
         return asset
+
+    def validate_recipe_sources(self, definition: VoiceDefinition | None) -> None:
+        if definition is None:
+            return
+        for source in definition.sources:
+            asset = self.get_asset(source.voice_id)
+            if asset.voice_definition is not None:
+                raise HTTPException(status_code=422, detail="Recipe sources must resolve to original library voices.")
+            if self.get_sample(source.voice_id).sha256 != source.sha256:
+                raise HTTPException(status_code=409, detail="A source sample changed. Render a fresh preview.")
+
+    def ensure_not_recipe_source(self, voice_id: str) -> None:
+        if any(asset.voice_definition and any(source.voice_id == voice_id for source in asset.voice_definition.sources)
+               for asset in self.list_assets()):
+            raise HTTPException(status_code=409, detail="This voice is used by a saved Voice Lab recipe. Delete the derived voices first.")
 
     def rename_asset(self, voice_id: str, name: str) -> dict[str, object]:
         return self.update_asset(voice_id, name=name)
@@ -461,6 +487,7 @@ class VoiceLibrary:
         }
 
     def delete_asset(self, voice_id: str) -> dict[str, object]:
+        self.ensure_not_recipe_source(voice_id)
         manifest = self._read_manifest()
         voices = manifest["voices"]
         voice_index = self._find_voice_index(voices, voice_id)
@@ -578,6 +605,7 @@ class VoiceLibrary:
             voice_preset_id=_normalize_voice_preset_id(payload.get("voicePresetId")),
             voice_settings_by_provider=_voice_settings_by_provider_from_payload(payload.get("voiceSettingsByProvider")),
             processing_steps=_processing_steps_from_payload(payload.get("processingSteps")),
+            voice_definition=VoiceDefinition.model_validate(payload["voiceDefinition"]) if payload.get("voiceDefinition") else None,
         )
 
     @staticmethod
@@ -599,6 +627,7 @@ class VoiceLibrary:
             "voicePresetId": asset.voice_preset_id,
             "voiceSettingsByProvider": _voice_settings_by_provider_to_payload(asset.voice_settings_by_provider),
             "processingSteps": [_processing_step_to_payload(step) for step in asset.processing_steps],
+            **({"voiceDefinition": asset.voice_definition.payload()} if asset.voice_definition else {}),
         }
 
     @staticmethod
