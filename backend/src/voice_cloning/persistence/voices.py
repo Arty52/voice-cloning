@@ -132,7 +132,7 @@ class SqlAlchemyVoiceRepository:
             voice_preset_id=_voice_preset_id(record.voice_preset_id),
             voice_settings_by_provider=_voice_settings_by_provider(record.voice_settings_by_provider),
             processing_steps=tuple(_processing_step_from_record(step) for step in steps),
-            voice_definition=VoiceDefinition.model_validate(record.voice_definition) if record.voice_definition else None,
+            voice_definition=VoiceDefinition.model_validate(record.voice_definition) if record.voice_definition is not None else None,
         )
 
 

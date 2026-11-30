@@ -151,3 +151,19 @@ def test_manifest_recipe_import_is_idempotent(tmp_path):
     database.import_manifest()
     assert len(database.list_assets()) == 2
     assert database.get_asset(saved.id).voice_definition == saved.voice_definition
+
+
+@pytest.mark.parametrize("value", [{}, [], "", False])
+def test_empty_recipe_json_is_not_treated_as_a_raw_voice(tmp_path, value):
+    from voice_cloning.persistence.models import VoiceRecord
+    manifest = VoiceLibrary(make_settings(tmp_path))
+    asset = manifest.add_processed_sample("Source", sample(), ())
+    payload = manifest._asset_to_payload(asset)
+    with pytest.raises(ValidationError):
+        manifest._asset_from_payload({**payload, "voiceDefinition": value})
+    database = postgres_library(tmp_path)
+    source = database.add_processed_sample("Database Source", sample(), ())
+    with unit_of_work(database.session_factory) as session:
+        session.get(VoiceRecord, source.id).voice_definition = value
+    with pytest.raises(ValidationError):
+        database.get_asset(source.id)

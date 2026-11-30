@@ -605,7 +605,7 @@ class VoiceLibrary:
             voice_preset_id=_normalize_voice_preset_id(payload.get("voicePresetId")),
             voice_settings_by_provider=_voice_settings_by_provider_from_payload(payload.get("voiceSettingsByProvider")),
             processing_steps=_processing_steps_from_payload(payload.get("processingSteps")),
-            voice_definition=VoiceDefinition.model_validate(payload["voiceDefinition"]) if payload.get("voiceDefinition") else None,
+            voice_definition=VoiceDefinition.model_validate(payload["voiceDefinition"]) if payload.get("voiceDefinition") is not None else None,
         )
 
     @staticmethod
