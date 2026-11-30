@@ -266,4 +266,4 @@ Mia: Welcome to the team.
 Mia: Choose a topic to begin.
 ```
 
-Remove both `Mia:` prefixes to use a single Source Voice without character mapping. Draft reloads and archived script restoration preserve cue timing. Archived timed scripts expose an editable SRT source reflecting the recorded dialogue.
+Remove both `Mia:` prefixes to use a single Source Voice without character mapping. Draft reloads and archived script restoration preserve cue timing. Archived timed scripts expose an editable VTT source reflecting the recorded dialogue.
