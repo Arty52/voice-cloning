@@ -67,3 +67,15 @@ it("stops at the selected range", async () => {
   expect(shaped.seek).toHaveBeenLastCalledWith(3)
   expect(result.current.snapshot).toMatchObject({ currentTimeSeconds: 3, status: "paused", activeRange: null })
 })
+
+it("surfaces worklet errors and ignores errors from a replaced source", async () => {
+  const { result } = renderHook(usePlaybackController, { wrapper })
+  act(() => { result.current.dispatch({ type: "replaceSource", source }); result.current.dispatch({ type: "play" }) })
+  await waitFor(() => expect(result.current.snapshot.status).toBe("playing"))
+  const fail = vi.mocked(createShapedPlaybackSession).mock.calls[0][2]
+  act(() => fail(new Error("Worklet unavailable")))
+  expect(result.current.snapshot).toMatchObject({ status: "paused", error: "Unable to play this preview." })
+  act(() => result.current.dispatch({ type: "replaceSource", source: raw }))
+  act(() => fail(new Error("Late failure")))
+  expect(result.current.snapshot.error).toBeNull()
+})

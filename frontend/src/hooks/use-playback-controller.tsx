@@ -190,6 +190,10 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           } else {
             updateSnapshot(current => ({ ...current, currentTimeSeconds: position, ...(ended ? { status: "ended", activeRange: null } : {}) }))
           }
+        }, () => {
+          if (sourceGenerationRef.current !== request.sourceGeneration) return
+          playRequestRef.current++
+          updateSnapshot(current => ({ ...current, status: "paused", error: "Unable to play this preview." }))
         })
         const shaped = await shapedSessionRef.current.ready
         if (sourceGenerationRef.current !== request.sourceGeneration) return
