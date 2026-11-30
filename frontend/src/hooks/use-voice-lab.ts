@@ -133,7 +133,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   async function render() {
     discard(); setError(null); setStarting(true)
     const requestId = sequence.current
-    const request: PreviewRequest = { mode: draft.mode, engine, sourceVoiceId: sourceId, secondVoiceId: draft.secondVoiceId || null,
+    const request: PreviewRequest = { mode: draft.mode, engine, sourceVoiceId: sourceId, secondVoiceId: draft.mode === "blend" ? draft.secondVoiceId || null : null,
       text: draft.text, weightB: draft.weightB, prompt: draft.prompt, strength: draft.strength }
     try {
       const next = await voiceLabApi.start(request, providerKey)

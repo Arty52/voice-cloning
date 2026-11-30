@@ -159,3 +159,18 @@ it("requires remix direction and prevents saving expired provider candidates", a
   await act(() => result.current.save())
   expect(voiceLabApi.save).not.toHaveBeenCalled()
 })
+
+
+it("omits the remembered blend partner when rendering Shape or Remix", async () => {
+  const { result } = renderHook(() => useVoiceLab({ ...options, voices: [voice, { ...voice, id: "second" }] }))
+  act(() => result.current.selectMode("blend"))
+  expect(result.current.draft.secondVoiceId).toBe("second")
+  for (const mode of ["shape", "remix"] as const) {
+    act(() => result.current.selectMode(mode))
+    await act(() => result.current.render())
+    expect(voiceLabApi.start).toHaveBeenLastCalledWith(expect.objectContaining({ mode, secondVoiceId: null }), "private-key")
+  }
+  act(() => result.current.selectMode("blend"))
+  await act(() => result.current.render())
+  expect(voiceLabApi.start).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "blend", secondVoiceId: "second" }), "private-key")
+})
