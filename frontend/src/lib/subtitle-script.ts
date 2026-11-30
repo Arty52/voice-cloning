@@ -12,7 +12,7 @@ export function parseSubtitleScript(source: string, filename: string): MultiVoic
   if (new TextEncoder().encode(source).length > MAX_SUBTITLE_FILE_BYTES) throw new Error("Subtitle files must be 128 KB or smaller.")
   const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim()
   if (!normalized) throw new Error("The subtitle file is empty.")
-  const sections = normalized.split(/\n[ \t]*\n/)
+  const sections = normalized.split(/\n(?:[ \t]*\n)+/).map(section => section.trim()).filter(Boolean)
   if (extension === "vtt") {
     const header = sections.shift()!
     if (!/^WEBVTT(?:[ \t][^\n]*)?(?:\n[^\n]*)*$/.test(header) || header.includes("-->")) {
@@ -91,5 +91,14 @@ function decodeEntities(text: string): string {
 
 /** Rebuild an editable source after generation so reimport cannot discard cue timing. */
 export function subtitleSource(blocks: MultiVoiceScriptBlock[]): string {
-  return blocks.map((block, index) => `${index + 1}\n${formatSubtitleTime(block.startTimeMs!).replace(".", ",")} --> ${formatSubtitleTime(block.endTimeMs!).replace(".", ",")}\n${block.speakerLabel ? `${block.speakerLabel}: ` : ""}${block.text}`).join("\n\n")
+  const cues = blocks.map((block, index) => {
+    const text = escapeSubtitleText(block.text)
+    const payload = block.speakerLabel ? `<v ${escapeSubtitleText(block.speakerLabel)}>${text}</v>` : text
+    return `${index + 1}\n${formatSubtitleTime(block.startTimeMs!)} --> ${formatSubtitleTime(block.endTimeMs!)}\n${payload}`
+  })
+  return `WEBVTT\n\n${cues.join("\n\n")}`
+}
+
+function escapeSubtitleText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 }

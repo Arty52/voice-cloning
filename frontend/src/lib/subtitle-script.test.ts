@@ -48,5 +48,18 @@ describe("subtitle import", () => {
 it("rebuilds a timed source for archived row edits without losing cue windows", () => {
   const original = parseSubtitleScript("WEBVTT\n\n00:02.800 --> 00:08.000\n<v Mia>Hello", "script.vtt")
   const edited = [{ ...original[0], text: "Updated line." }]
-  expect(parseSubtitleScript(subtitleSource(edited), "script.srt")).toEqual(edited)
+  expect(parseSubtitleScript(subtitleSource(edited), "script.vtt")).toEqual(edited)
+})
+
+it.each(["\n\n\n", "\n\n\n\n", "\n \n\t\n\n"])("accepts extra blank separators in SRT and VTT", separator => {
+  const second = "2\n00:00:09,000 --> 00:00:10,000\nNext."
+  expect(parseSubtitleScript(srt() + separator + second, "script.srt")).toHaveLength(2)
+  expect(parseSubtitleScript("WEBVTT" + separator + "00:02.800 --> 00:08.000\nHello" + separator + "00:09.000 --> 00:10.000\nNext.", "script.vtt")).toHaveLength(2)
+})
+
+it("round trips literal markup, entities, arrows, and unrestricted VTT character names", () => {
+  const blocks = parseSubtitleScript("WEBVTT\n\n00:02.800 --> 00:08.000\n<v Mia &amp; Team>Say &lt;hello&gt;, &amp;lt;literal&amp;gt; or --&gt;.</v>", "script.vtt")
+  const archived = subtitleSource(blocks)
+  expect(parseSubtitleScript(archived, "script.vtt")).toEqual(blocks)
+  expect(subtitleSource(parseSubtitleScript(archived, "script.vtt"))).toBe(archived)
 })
