@@ -1,4 +1,4 @@
-import { AudioLines, Loader2, Save, Sparkles } from "lucide-react"
+import { AudioLines, Check, Loader2, Save, Sparkles } from "lucide-react"
 import { PlaybackControls } from "@/components/audio-player"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useVoiceLab } from "@/hooks/use-voice-lab"
 import type { VoiceAsset } from "@/types"
 import { AcousticControls } from "./acoustic-controls"
+import { AcousticEditSummary } from "./acoustic-edit-summary"
 
 export function VoiceLabPanel({ active, voices, selectedVoiceId, providerKey, onSaved, onGenerate }: {
   active: boolean; voices: VoiceAsset[]; selectedVoiceId: string; providerKey: string | null
@@ -109,10 +110,18 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
         </Field></FieldGroup>}
         {lab.expired && <Alert><AlertTitle>Preview Expired</AlertTitle><AlertDescription>Render a fresh remix before saving a voice.</AlertDescription></Alert>}
         {lab.audition ? <>
-          <ToggleGroup type="single" variant="outline" value={lab.bypass ? "original" : "shaped"} aria-label="Audition Version"
-            onValueChange={value => { if (value) lab.setBypass(value === "original") }}>
-            <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="original">Original Render</ToggleGroupItem><ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="shaped">Acoustic Edits</ToggleGroupItem>
-          </ToggleGroup>
+          <div className="mb-3 flex flex-col gap-3">
+            <ToggleGroup type="single" variant="outline" value={lab.bypass ? "original" : "shaped"} aria-label="Audition Version"
+              onValueChange={value => { if (value) lab.setBypass(value === "original") }}>
+              <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="original">
+                <Check aria-hidden="true" className={lab.bypass ? "size-3.5" : "invisible size-3.5"} />Original Render
+              </ToggleGroupItem>
+              <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" value="shaped">
+                <Check aria-hidden="true" className={lab.bypass ? "invisible size-3.5" : "size-3.5"} />Acoustic Edits
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <AcousticEditSummary settings={lab.audition.acoustics!} bypass={lab.bypass} />
+          </div>
           <PlaybackControls ariaLabel="Voice Lab Audition" source={lab.audition} controller={lab.playback} onActivate={lab.activate} />
         </> : <Alert><AudioLines aria-hidden="true" /><AlertDescription>{lab.rendering ? "Rendering your voice preview…" : lab.job?.status === "success" ? "Loading preview audio…" : "Render a preview to audition this voice."}</AlertDescription></Alert>}
         <FieldGroup><Field><FieldLabel htmlFor="lab-name">Voice Name</FieldLabel><Input id="lab-name" maxLength={255} placeholder="Give your voice a name" value={lab.draft.name} disabled={lab.saving} onChange={event => lab.setName(event.target.value)} /></Field></FieldGroup>
