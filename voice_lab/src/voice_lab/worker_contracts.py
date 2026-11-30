@@ -1,0 +1,45 @@
+"""Transport validation for the private native worker."""
+import base64
+import binascii
+import hashlib
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .catalog import QWEN
+
+MAX_SOURCE_BYTES = 10 * 1024 * 1024
+MAX_REQUEST_BYTES = 30 * 1024 * 1024
+
+
+class SourceAudio(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    audio: str = Field(min_length=1, max_length=14 * 1024 * 1024)
+
+    def decode(self) -> bytes:
+        try:
+            content = base64.b64decode(self.audio, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("Invalid source encoding.") from exc
+        if not content or len(content) > MAX_SOURCE_BYTES:
+            raise ValueError("Source audio exceeds the worker size limit.")
+        if hashlib.sha256(content).hexdigest() != self.sha256:
+            raise ValueError("Source fingerprint does not match the uploaded audio.")
+        return content
+
+
+class SynthesisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+    modelRevision: Literal[QWEN.revision] = QWEN.revision
+    text: str = Field(min_length=1, max_length=5000)
+    sources: tuple[SourceAudio, ...] = Field(min_length=1, max_length=2)
+    weightB: float = Field(default=0, ge=0, le=1)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, text):
+        if not text.strip():
+            raise ValueError("Text is required.")
+        return text.strip()

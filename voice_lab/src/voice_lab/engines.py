@@ -47,6 +47,8 @@ class QwenEngine:
             vector = self.model.extract_speaker_embedding(audio)
             mx.eval(vector)
             self.embeddings[key] = (vector.shape, vector.reshape(-1).tolist())
+            if len(self.embeddings) > 64:
+                del self.embeddings[next(iter(self.embeddings))]
         return self.embeddings[key]
 
     def render(self, a: Path, b: Path, weight_b: float, text: str, seed: int, output: Path) -> dict:

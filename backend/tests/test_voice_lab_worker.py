@@ -1,0 +1,106 @@
+import asyncio
+import base64
+import hashlib
+import json
+from pathlib import Path
+import time
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+import pytest
+
+from voice_lab.native import text_chunks
+from voice_lab.worker import create_app
+from voice_lab.worker_jobs import JobManager
+
+
+def fake_inference(root, incoming, outgoing):
+    while True:
+        job_id, directory, options = incoming.get()
+        if options["text"] == "wait":
+            time.sleep(30)
+        (Path(directory) / "result.wav").write_bytes(b"rendered")
+        outgoing.put((job_id, "success", {"durationSeconds": 1}))
+
+
+def ready(_):
+    return {"protocolVersion": 1, "engine": "qwen-mlx", "ready": True}
+
+
+@pytest.fixture
+def client(tmp_path):
+    (tmp_path / "token").write_text("t" * 48)
+    manager = JobManager(tmp_path, tmp_path, process_target=fake_inference, timeout=5)
+    with TestClient(create_app(tmp_path, manager=manager, capability_reader=ready)) as c:
+        c.headers["Authorization"] = "Bearer " + "t" * 48
+        yield c, manager
+
+
+def payload(text="hello"):
+    content = b"source bytes"
+    return {"text": text, "sources": [{"sha256": hashlib.sha256(content).hexdigest(),
+                                       "audio": base64.b64encode(content).decode()}]}
+
+
+def wait_for(client, job_id):
+    for _ in range(200):
+        job = client.get(f"/v1/jobs/{job_id}").json()
+        if job["status"] not in ("running", "uploading"):
+            return job
+        time.sleep(.02)
+    raise AssertionError("Worker did not finish")
+
+
+def test_worker_auth_validation_idempotency_and_audio(client):
+    c, manager = client
+    assert c.get("/v1/capabilities", headers={"Authorization": "wrong"}).status_code == 401
+    assert c.get("/v1/capabilities").json()["ready"]
+    job_id = uuid4().hex
+    headers = {"Idempotency-Key": job_id}
+    assert c.post("/v1/jobs", json=payload(), headers=headers).status_code == 202
+    assert wait_for(c, job_id)["status"] == "success"
+    assert c.get(f"/v1/jobs/{job_id}/audio").content == b"rendered"
+    assert c.post("/v1/jobs", json=payload(), headers=headers).json()["status"] == "success"
+    assert c.post("/v1/jobs", json=payload("changed"), headers=headers).status_code == 409
+    assert c.delete(f"/v1/jobs/{job_id}").status_code == 200
+    assert not (manager.root / "jobs" / job_id).exists()
+
+
+@pytest.mark.parametrize("change", [{"modelRevision": "other"}, {"text": " "}, {"weightB": .5},
+                                   {"weightB": 2}, {"path": "/etc/passwd"}, {"sources": []},
+                                   {"sources": [{"sha256": "a" * 64, "audio": "YWJj"}]}])
+def test_worker_rejects_invalid_requests(client, change):
+    c, manager = client
+    assert c.post("/v1/jobs", json={**payload(), **change}, headers={"Idempotency-Key": uuid4().hex}).status_code == 422
+    assert not manager.jobs
+
+
+def test_cancel_kills_inference_and_next_job_uses_new_worker(client):
+    c, manager = client
+    first = uuid4().hex
+    c.post("/v1/jobs", json=payload("wait"), headers={"Idempotency-Key": first})
+    assert c.post("/v1/jobs", json=payload(), headers={"Idempotency-Key": uuid4().hex}).status_code == 409
+    assert c.delete(f"/v1/jobs/{first}").status_code == 200
+    assert manager.active is None and manager.process is None
+    second = uuid4().hex
+    c.post("/v1/jobs", json=payload(), headers={"Idempotency-Key": second})
+    assert wait_for(c, second)["status"] == "success"
+
+
+def test_restart_marks_interrupted_and_cleans_inputs(tmp_path):
+    first = JobManager(tmp_path, tmp_path)
+    job_id = uuid4().hex
+    first.reserve(job_id, "fingerprint")
+    (tmp_path / "jobs" / job_id / "input-0").write_bytes(b"private source")
+    second = JobManager(tmp_path, tmp_path)
+    assert second.jobs[job_id]["status"] == "interrupted"
+    assert not (tmp_path / "jobs" / job_id / "input-0").exists()
+
+
+def test_chunks_are_bounded_and_preserve_words():
+    text = "A longer sentence with useful words. " * 30
+    chunks = text_chunks(text)
+    assert len(chunks) > 1 and all(len(s) <= 240 for s in chunks)
+    assert " ".join(chunks).split() == text.split()
+    with pytest.raises(ValueError):
+        text_chunks("a" * 241)
