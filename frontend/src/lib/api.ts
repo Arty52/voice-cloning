@@ -45,6 +45,8 @@ export type CreateSampleProcessingJobRequest = {
   cleanVoice?: boolean | null
   detectSpeakers?: boolean | null
   isolationPresetId?: SampleProcessingPresetId | null
+  transcriptionEngineId?: string
+  language?: string
   operationId?: SampleProcessingOperationId
   processingPresetId?: SampleProcessingPresetId | null
   sourceFile?: File | null
@@ -149,6 +151,25 @@ export type RegenerateSpeechJobSegmentRequest = {
   providerKey: string | null
   voiceId?: string | null
   voiceSettings?: VoiceTuningValues | null
+}
+
+export type SpeechSegmentReplacement = {
+  segmentId: string
+  text: string
+  voiceId: string
+  voiceSettings: VoiceTuningValues
+}
+
+export async function createSpeechRevision(jobId: string, { providerKey, ...revision }: {
+  providerKey: string | null
+  segments: SpeechSegmentReplacement[]
+  segmentGapMs?: number | null
+}) {
+  return fetchJson<SpeechJobResponse>(`/api/speech/jobs/${encodeURIComponent(jobId)}/revisions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...providerHeaders({ providerKey }) },
+    body: JSON.stringify(revision),
+  })
 }
 
 export type RegenerateSpeechJobVoiceRequest = {
@@ -277,7 +298,15 @@ export function sampleProcessingSourceMediaUrl(sourceId: string) {
   return `/api/sample-processing/sources/${encodeURIComponent(sourceId)}/media`
 }
 
+export async function fetchTranscriptionEngines(): Promise<import("@/types").TranscriptionEnginesResponse> {
+  const response = await fetch("/api/transcription/engines")
+  if (!response.ok) throw new Error(await readError(response))
+  return response.json()
+}
+
 export async function createSampleProcessingJob({
+  transcriptionEngineId,
+  language,
   cleanVoice,
   detectSpeakers,
   isolationPresetId,
@@ -310,6 +339,8 @@ export async function createSampleProcessingJob({
     }
     formData.append("operationId", singleOperationId)
   }
+  if (transcriptionEngineId) formData.append("transcriptionEngineId", transcriptionEngineId)
+  if (language) formData.append("language", language)
   if (processingPresetId) {
     formData.append("processingPresetId", processingPresetId)
   }

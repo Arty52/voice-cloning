@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import App from "./App"
+import { DIALOGUE_DRAFT_KEY, parseDialogueDraft } from "./lib/dialogue-draft"
 import { TooltipProvider } from "./components/ui/tooltip"
 import { MAX_SPEECH_TEXT_LENGTH } from "./constants"
 import { VOICE_PROVIDER_KEY_HEADER } from "./lib/api"
@@ -1022,6 +1023,11 @@ function mockFetch() {
         models: [multilingualModel, flashModel],
       })
     }
+    if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
     if (path === "/api/sample-processing/options" && !init) {
       return okJson(sampleProcessingOptions)
     }
@@ -1097,6 +1103,11 @@ function mockFetchWithProviders(
         defaultModelId: "eleven_multilingual_v2",
         models: [multilingualModel, flashModel],
       })
+    }
+    if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
     }
     if (path === "/api/sample-processing/options" && !init) {
       return okJson(sampleProcessingOptions)
@@ -1229,7 +1240,7 @@ describe("App", () => {
     expect(workflowNav.queryByRole("button", { name: "Transcript" })).not.toBeInTheDocument()
     const featureNav = within(screen.getByRole("navigation", { name: "Feature Sections" }))
     expect(featureNav.getByRole("button", { name: "Transcript" })).toBeInTheDocument()
-    expect(await featureNav.findByText("Unavailable")).toBeInTheDocument()
+    expect(await featureNav.findByText("Available")).toBeInTheDocument()
     expect(document.querySelector('[data-section-id="overview"]')).not.toHaveClass("hidden")
     expect(document.querySelector('[data-section-id="voices"]')).toHaveClass("hidden")
     expect(document.querySelector('[data-section-id="provider"]')).toHaveClass("hidden")
@@ -1606,7 +1617,12 @@ describe("App", () => {
             models: [multilingualModel, flashModel],
           })
         }
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson(sampleProcessingOptions)
         }
         if (path === "/api/speech/jobs" && init?.method === "POST") {
@@ -1650,6 +1666,32 @@ describe("App", () => {
     expect(createSpeechJob).not.toHaveBeenCalled()
   })
 
+  it("exposes draft conflict choices and resumes saving the chosen workspace", async () => {
+    window.history.replaceState(null, "", "/#generate")
+    const user = userEvent.setup()
+    renderApp()
+    await screen.findByText("default/default-voice.mp3")
+    fireEvent.change(screen.getByLabelText(/text to speak/i), { target: { value: "Speaker: My draft." } })
+    await chooseGenerateInputMode(user, "Dialogue Rows")
+    await user.click(screen.getByRole("button", { name: "Import Dialogue" }))
+    act(() => { window.dispatchEvent(new Event("pagehide")) })
+    const current = parseDialogueDraft(localStorage.getItem(DIALOGUE_DRAFT_KEY))!
+    const otherDraft = { ...current.draft, sourceText: "Speaker: Other draft.", blocks: current.draft.blocks.map(block => ({ ...block, text: "Other draft." })) }
+    const updateOther = () => {
+      const other = JSON.stringify({ ...current, draft: otherDraft, writerId: "other-tab", revision: window.crypto.randomUUID() })
+      localStorage.setItem(DIALOGUE_DRAFT_KEY, other)
+      act(() => { window.dispatchEvent(new StorageEvent("storage", { key: DIALOGUE_DRAFT_KEY, newValue: other })) })
+    }
+    updateOther()
+    expect(screen.getByText("Local autosaving is paused. Choose which dialogue draft to keep.")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Keep This Draft" }))
+    expect(parseDialogueDraft(localStorage.getItem(DIALOGUE_DRAFT_KEY))?.draft.sourceText).toBe("Speaker: My draft.")
+    updateOther()
+    await user.click(screen.getByRole("button", { name: "Use Saved Draft" }))
+    await waitFor(() => expect(screen.getByLabelText("Dialogue")).toHaveValue("Other draft."))
+    expect(screen.queryByRole("button", { name: "Keep This Draft" })).not.toBeInTheDocument()
+  })
+
   it("blocks dialogue row generation when edited text exceeds the speech limit", async () => {
     window.history.replaceState(null, "", "/#generate")
     const user = userEvent.setup()
@@ -1661,14 +1703,14 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Import Dialogue" }))
     await user.click(screen.getByRole("button", { name: "Map Voice" }))
     await user.click(screen.getByRole("button", { name: "Default voice" }))
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Generate$/ })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Generate All$/ })).toBeEnabled())
 
     fireEvent.change(screen.getByLabelText("Dialogue"), {
       target: { value: "x".repeat(MAX_SPEECH_TEXT_LENGTH + 1) },
     })
 
-    expect(screen.getByText(`${MAX_SPEECH_TEXT_LENGTH + 1}/${MAX_SPEECH_TEXT_LENGTH}`)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^Generate$/ })).toBeDisabled()
+    expect(screen.getByText(`${(MAX_SPEECH_TEXT_LENGTH + 1).toLocaleString()} Working Characters`)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Generate All$/ })).toBeDisabled()
   })
 
   it("applies dialogue row tuning to same-voice rows before generation", async () => {
@@ -1734,7 +1776,7 @@ describe("App", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Speed" }), { target: { value: "1.12" } })
     await user.click(screen.getByRole("button", { name: "Open Dialogue Row 1 Tuning Actions" }))
     await user.click(screen.getByRole("menuitem", { name: "Apply To Same Voice" }))
-    await user.click(screen.getByRole("button", { name: /^Generate$/ }))
+    await user.click(screen.getByRole("button", { name: /^Generate All$/ }))
 
     await waitFor(() => expect(createJobBody).not.toBeNull())
     const submittedJob = createJobBody as unknown as NonNullable<Parameters<typeof speechJobFromSubmitted>[0]>
@@ -1809,18 +1851,14 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Import Dialogue" }))
     await user.click(screen.getByRole("button", { name: "Map Voice" }))
     await user.click(screen.getByRole("button", { name: "Default voice" }))
-    await user.click(screen.getByRole("button", { name: /^Generate$/ }))
+    await user.click(screen.getByRole("button", { name: /^Generate All$/ }))
 
-    const pending = await screen.findByRole("status", { name: "Generating Dialogue" })
-    expect(pending).toHaveTextContent("Rendering dialogue rows into a combined audio result.")
-    expect(pending).toHaveTextContent("2 Segments")
-    expect(pending).toHaveTextContent("Active: Segment 1: Default voice")
-    expect(pending).toHaveTextContent("Segment 1")
-    expect(pending).toHaveTextContent("Running")
-    expect(pending).toHaveTextContent("Segment 2")
-    expect(pending).toHaveTextContent("Queued")
-    const progress = within(pending).getByRole("list", { name: "Generation Progress" })
-    expect(within(progress).getAllByRole("listitem")[0]).toHaveClass("border-primary/60")
+    const controls = screen.getByRole("region", { name: "Generation Controls" })
+    const pending = within(controls).getByRole("status")
+    expect(pending).toHaveTextContent("Generating Dialogue")
+    expect(pending).toHaveTextContent("0/2 Rows")
+    expect(pending).toHaveTextContent("Segment 1: Default voice")
+    expect(screen.queryByRole("list", { name: "Generation Progress" })).not.toBeInTheDocument()
 
     await waitFor(() => expect(pollRequested).toBe(true))
   })
@@ -1899,7 +1937,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Default voice" }))
     await user.click(screen.getByRole("button", { name: "Tune Dialogue Row 1" }))
     fireEvent.change(screen.getByRole("slider", { name: "Speed" }), { target: { value: "1.12" } })
-    await user.click(screen.getByRole("button", { name: /^Generate$/ }))
+    await user.click(screen.getByRole("button", { name: /^Generate All$/ }))
 
     await waitFor(() => expect(createJobBody).not.toBeNull())
     const submittedJob = createJobBody as unknown as NonNullable<Parameters<typeof speechJobFromSubmitted>[0]>
@@ -1913,10 +1951,10 @@ describe("App", () => {
 
     await screen.findByRole("heading", { name: "Latest Generated Audio" })
     const latestPanel = latestGeneratedAudioPanel()
-    await user.click(latestPanel.getByRole("button", { name: /show segments/i }))
-    expect(latestPanel.queryByRole("button", { name: "Save Tuning To Voice" })).not.toBeInTheDocument()
-    await user.click(latestPanel.getAllByRole("button", { name: /^Tune$/i })[0])
-    await user.click(screen.getByRole("button", { name: "Open Segment 1 Tuning Actions" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Regenerate Dialogue Row 1" })).toBeEnabled())
+    expect(latestPanel.queryByRole("button", { name: /show segments/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Tune Dialogue Row 1" }))
+    await user.click(screen.getByRole("button", { name: "Open Dialogue Row 1 Tuning Actions" }))
     await user.click(screen.getByRole("menuitem", { name: "Save Tuning To Voice" }))
 
     await waitFor(() => expect(patchVoiceBody).not.toBeNull())
@@ -1940,7 +1978,7 @@ describe("App", () => {
       text: string
       voiceSettings?: Record<string, unknown> | null
     } | null = null
-    let regenerateVoiceBody: { voiceSettings?: Record<string, unknown> } | null = null
+    let regenerateVoiceBody: { segments: Array<{ voiceSettings: Record<string, unknown>; segmentId: string }> } | null = null
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -1966,13 +2004,13 @@ describe("App", () => {
           createJobBody = JSON.parse(String(init.body))
           return okJson({ job: speechJobFromSubmitted(createJobBody) })
         }
-        if (path === "/api/speech/jobs/job-1/voices/default/regenerate" && init?.method === "POST") {
+        if (path === "/api/speech/jobs/job-1/revisions" && init?.method === "POST") {
           regenerateVoiceBody = JSON.parse(String(init.body))
           return okJson({
             job: speechJobFromSubmitted(createJobBody, {
               generationCount: 2,
               resultSha256: "combined-hash-2",
-              voiceSettings: regenerateVoiceBody?.voiceSettings ?? null,
+              voiceSettings: regenerateVoiceBody?.segments[0].voiceSettings ?? null,
             }),
           })
         }
@@ -1996,29 +2034,30 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Import Dialogue" }))
     await user.click(screen.getByRole("button", { name: "Map Voice" }))
     await user.click(screen.getByRole("button", { name: "Default voice" }))
-    await user.click(screen.getByRole("button", { name: /^Generate$/ }))
+    await user.click(screen.getByRole("button", { name: /^Generate All$/ }))
     await waitFor(() => expect(createJobBody).not.toBeNull())
     const submittedJob = createJobBody as unknown as NonNullable<Parameters<typeof speechJobFromSubmitted>[0]>
     expect(submittedJob.segments).toHaveLength(2)
 
     await screen.findByRole("heading", { name: "Latest Generated Audio" })
     const latestPanel = latestGeneratedAudioPanel()
-    await user.click(latestPanel.getByRole("button", { name: /show segments/i }))
-    await user.click(latestPanel.getAllByRole("button", { name: /^Tune$/i })[0])
+    await waitFor(() => expect(screen.getByRole("button", { name: "Regenerate Dialogue Row 1" })).toBeEnabled())
+    expect(latestPanel.queryByRole("button", { name: /show segments/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Tune Dialogue Row 1" }))
     fireEvent.change(screen.getByRole("slider", { name: "Speed" }), { target: { value: "1.08" } })
     expect(latestPanel.queryByRole("button", { name: "Regenerate All For Voice" })).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Open Segment 1 Tuning Actions" }))
-    await user.click(screen.getByRole("menuitem", { name: "Regenerate Same Voice Segments" }))
+    await user.click(screen.getByRole("button", { name: "Open Dialogue Row 1 Tuning Actions" }))
+    await user.click(screen.getByRole("menuitem", { name: "Regenerate Same Voice Rows" }))
 
     await waitFor(() => expect(regenerateVoiceBody).not.toBeNull())
-    expect(regenerateVoiceBody).toEqual({
-      voiceSettings: {
+    const replacements = (regenerateVoiceBody as unknown as { segments: Array<{ voiceSettings: Record<string, unknown> }> }).segments
+    expect(replacements).toHaveLength(2)
+    for (const replacement of replacements) expect(replacement.voiceSettings).toEqual({
         stability: 0.5,
         similarityBoost: 0.75,
         style: 0,
         speed: 1.08,
         useSpeakerBoost: true,
-      },
     })
   })
 
@@ -2453,7 +2492,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             ...sampleProcessingOptions,
             engine: "demucs+ffmpeg",
@@ -2502,7 +2546,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             ...sampleProcessingOptions,
             recommendedWorkflowOrder: ["prepareVoice", ...sampleProcessingOptions.recommendedWorkflowOrder],
@@ -2579,7 +2628,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             ...sampleProcessingOptions,
             recommendedWorkflowOrder: ["prepareVoice", ...sampleProcessingOptions.recommendedWorkflowOrder],
@@ -2843,7 +2897,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             engine: null,
             operations: sampleProcessingOptions.operations.map((operation) => ({ ...operation, enabled: false })),
@@ -2889,7 +2948,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             engine: "fake",
             operations: sampleProcessingOptions.operations.map((operation) => {
@@ -3065,7 +3129,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             engine: "pyannote-community-1+faster-whisper",
             operations: sampleProcessingOptions.operations.map((operation) =>
@@ -3225,7 +3294,12 @@ describe("App", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input).split("?")[0]
-        if (path === "/api/sample-processing/options" && !init) {
+        if (path === "/api/transcription/engines" && !init) {
+      return okJson({ defaultEngineId: "faster-whisper", nativeDiarizationReady: false, engines: [
+        { id: "faster-whisper", label: "Whisper CPU", model: "medium", device: "cpu", languages: ["en", "auto"], ready: true, unavailableReason: null },
+      ] })
+    }
+    if (path === "/api/sample-processing/options" && !init) {
           return okJson({
             engine: "pyannote-community-1+faster-whisper",
             operations: sampleProcessingOptions.operations.map((operation) =>
@@ -3294,7 +3368,9 @@ describe("App", () => {
       ([url, init]) => String(url) === "/api/sample-processing/jobs" && init?.method === "POST"
     )
     const jobForm = jobCall?.[1]?.body as FormData
-    expect(jobForm.get("operationId")).toBe("separateSpeakers")
+    expect(jobForm.get("operationId")).toBe("transcribe")
+    expect(jobForm.get("transcriptionEngineId")).toBe("faster-whisper")
+    expect(jobForm.get("detectSpeakers")).toBe("true")
     expect(jobForm.get("sourceFile")).toEqual(sourceFile)
     expect(jobForm.has("sourceRanges")).toBe(false)
     expect(jobForm.has("sourceMediaId")).toBe(false)
@@ -3891,7 +3967,7 @@ describe("App", () => {
     expect(generateSection).not.toBeNull()
     expect(textLabel.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(generateSection as HTMLElement).queryByRole("heading", { name: "Voice Tuning" })).not.toBeInTheDocument()
-    expect(screen.getByText("Generating Speech")).toBeInTheDocument()
+    expect(within(screen.getByRole("region", { name: "Generation Controls" })).getByText("Generating Speech")).toBeInTheDocument()
     resolveSpeech(
       new Response(audioBlob, {
         status: 200,
@@ -3945,7 +4021,7 @@ describe("App", () => {
       "Cancel this generation? The provider may still process an in-flight text-to-speech request, so this may still consume credits."
     )
     expectAbortSignal(speechSignal, true)
-    expect(await screen.findByText(/Generation canceled in this browser/i)).toBeInTheDocument()
+    expect(await within(screen.getByRole("region", { name: "Generation Controls" })).findByText(/Generation canceled in this browser/i)).toBeInTheDocument()
     expect(screen.queryByLabelText(/generated voice playback/i)).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Generate" })).not.toBeDisabled()
   })

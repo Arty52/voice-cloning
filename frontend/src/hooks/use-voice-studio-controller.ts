@@ -3,9 +3,12 @@ import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { DEFAULT_TEXT, MAX_SPEECH_TEXT_LENGTH } from "@/constants"
 import { useConfirmation } from "@/hooks/use-confirmation"
 import { useDialogueScript } from "@/hooks/use-dialogue-script"
+import { useDialogueWorkspace } from "@/hooks/use-dialogue-workspace"
+import type { DialogueDraft } from "@/lib/dialogue-draft"
 import { useGeneratedAudioLibrary } from "@/hooks/use-generated-audio-library"
 import { useProviderKeys } from "@/hooks/use-provider-keys"
 import { useSampleProcessing } from "@/hooks/use-sample-processing"
+import { useTranscriptionSettings } from "@/hooks/use-transcription-settings"
 import { useTranscriptWorkflow } from "@/hooks/use-transcript-workflow"
 import { useUserTuningPresets } from "@/hooks/use-user-tuning-presets"
 import {
@@ -19,6 +22,8 @@ import { useVoiceSampleInput } from "@/hooks/use-voice-sample-input"
 import { useVoiceTuning } from "@/hooks/use-voice-tuning"
 import { useWorkflowNavigation } from "@/hooks/use-workflow-navigation"
 import { buildDialogueScriptSnapshot, buildRangeScriptSnapshot } from "@/lib/generated-audio-script-snapshot"
+import { dialogueRowState } from "@/lib/dialogue-row-state"
+import { dialogueRevisionCharacterCount, dialogueRevisionState, revisionScriptSnapshot, type DialogueBaseline } from "@/lib/dialogue-revisions"
 import { isTemporaryGeneratedAudioId } from "@/lib/generated-audio-view-model"
 import { isAppSettingsUnavailableError, loadAppSettings, saveAppSettings } from "@/lib/app-settings-api"
 import { formatBytes, formatNumber } from "@/lib/formatters"
@@ -69,6 +74,8 @@ const EMPTY_TUNING_METADATA: ProviderTuningMetadata = {
 
 export function useVoiceStudioController() {
   const [text, setText] = useState(DEFAULT_TEXT)
+  const [sourceExpanded, setSourceExpanded] = useState(true)
+  const [sourceError, setSourceError] = useState<string | null>(null)
   const [isCostQuotaExpanded, setIsCostQuotaExpanded] = useState(false)
   const [isSampleProcessingExpanded, setIsSampleProcessingExpanded] = useState(false)
   const [latestGeneratedAudioId, setLatestGeneratedAudioId] = useState<string | null>(null)
@@ -81,6 +88,7 @@ export function useVoiceStudioController() {
   )
   const [naturalHandoffsSaveError, setNaturalHandoffsSaveError] = useState<string | null>(null)
   const [scriptRestoreWarning, setScriptRestoreWarning] = useState<string | null>(null)
+  const [draftProviderId, setDraftProviderId] = useState<string | null>(null)
   const [selectedUserTuningPresetId, setSelectedUserTuningPresetId] = useState<string | null>(null)
   const [textSelection, setTextSelection] = useState({ end: 0, start: 0, text: "" })
   const [voiceAssignments, setVoiceAssignments] = useState<VoiceTextAssignment[]>([])
@@ -114,7 +122,9 @@ export function useVoiceStudioController() {
     selectedVoice: voiceLibrary.selectedVoice,
     voices: voiceLibrary.voices,
   })
+  const transcriptionSettings = useTranscriptionSettings()
   const transcript = useTranscriptWorkflow({
+    transcription: transcriptionSettings,
     availabilityError: sampleProcessing.optionsError,
     availabilityStatus: sampleProcessing.optionsStatus,
     diarizationAvailable: sampleProcessing.canDetectSpeakers,
@@ -123,6 +133,7 @@ export function useVoiceStudioController() {
   const selectedModel = metadata.models.find((model) => model.modelId === metadata.selectedModelId) ?? null
   const providerTuning = providerKeys.activeProvider?.tuning ?? EMPTY_TUNING_METADATA
   const activeProviderId = providerKeys.activeProviderId || null
+  const hasDraftProviderMismatch = Boolean(draftProviderId && draftProviderId !== activeProviderId)
   const effectiveVoiceSettingsByVoiceId = useMemo(
     () => buildEffectiveVoiceSettingsByVoiceId(activeProviderId, providerTuning, voiceLibrary.voices),
     [activeProviderId, providerTuning, voiceLibrary.voices]
@@ -146,6 +157,7 @@ export function useVoiceStudioController() {
       ) ?? null,
     [activeProviderId, selectedUserTuningPresetId, userTuningPresets.presets]
   )
+  const isSelectedUserTuningPresetAvailable = !selectedUserTuningPresetId || selectedUserTuningPreset !== null
   const tuning = useMemo(
     () => (selectedUserTuningPreset ? userPresetValues(providerTuning, selectedUserTuningPreset) : voiceTuning.tuning),
     [providerTuning, selectedUserTuningPreset, voiceTuning.tuning]
@@ -166,6 +178,23 @@ export function useVoiceStudioController() {
   const archiveStorageError = latestStorageError ? null : generatedAudio.generatedAudioStorageError
   const result = latestGeneratedAudioItem ?? generatedAudio.generatedAudioItems[0] ?? null
   const isDialogueMode = dialogue.mode === "dialogue"
+  const successfulRun = multiVoiceSpeech.successfulRun
+  const dialogueBaseline: DialogueBaseline | null = successfulRun?.context.dialogueId && successfulRun.context.scriptSnapshot
+    ? {
+        dialogueId: successfulRun.context.dialogueId,
+        naturalHandoffs: successfulRun.context.naturalHandoffs,
+        job: successfulRun.job,
+        providerId: successfulRun.context.provider?.id ?? successfulRun.context.providerId ?? null,
+        modelId: successfulRun.context.modelId ?? successfulRun.context.backendDefaultModelId,
+        tuning: successfulRun.context.tuning,
+        scriptSnapshot: successfulRun.context.scriptSnapshot,
+      }
+    : null
+  const dialogueRevision = dialogueRevisionState({
+    dialogueId: dialogue.identity, baseline: dialogueBaseline, segments: dialogue.segmentBuild.segments,
+    providerId: activeProviderId, modelId: selectedModel?.modelId ?? metadata.backendDefaultModelId,
+    tuning, defaults: providerTuning.defaultValues, naturalHandoffs: naturalHandoffsEnabled,
+  })
   const dialogueText = dialogue.segmentBuild.text
   const characterCount = useMemo(
     () => (isDialogueMode ? dialogueText.trim().length : text.trim().length),
@@ -213,7 +242,11 @@ export function useVoiceStudioController() {
       })
     : null
   const modelMultiplier = selectedModel?.characterCostMultiplier ?? null
-  const estimatedCredits = modelMultiplier === null ? characterCount : Math.ceil(characterCount * modelMultiplier)
+  const estimatedCharacterCount = isDialogueMode && dialogueRevision.canRevise
+    ? dialogueRevisionCharacterCount(dialogue.segmentBuild.segments, dialogueRevision.changedIds) : characterCount
+  const estimatedCredits = modelMultiplier === null ? estimatedCharacterCount : Math.ceil(estimatedCharacterCount * modelMultiplier)
+  const fullGenerationEstimate = isDialogueMode && dialogueRevision.canRevise
+    ? { characterCount, credits: modelMultiplier === null ? characterCount : Math.ceil(characterCount * modelMultiplier) } : undefined
   const hasModelRate = modelMultiplier !== null
   const isWithinSpeechTextLimit = characterCount <= MAX_SPEECH_TEXT_LENGTH
   const canGenerate =
@@ -221,10 +254,53 @@ export function useVoiceStudioController() {
     isWithinSpeechTextLimit &&
     voiceLibrary.selectedVoice !== null &&
     providerKeys.canUseProvider &&
+    isSelectedUserTuningPresetAvailable &&
+    !hasDraftProviderMismatch &&
     !isSpeechGenerating &&
     (isDialogueMode
       ? !voiceAssignmentError && dialogue.segmentBuild.segments.length > 0
       : !hasVoiceAssignments || (!assignmentSegments.stale && !voiceAssignmentError && assignmentSegments.segments.length > 0))
+  const workspaceDraft = useMemo<DialogueDraft | null>(() => (isDialogueMode ? {
+      identity: dialogue.identity, sourceText: text, sourceExpanded, blocks: dialogue.blocks,
+      speakerMappings: dialogue.speakerMappings, sourceVoiceId: voiceLibrary.selectedVoiceId || null,
+      providerId: draftProviderId ?? activeProviderId, modelId: metadata.selectedModelId,
+      selectedUserTuningPresetId, naturalHandoffs: naturalHandoffsEnabled,
+      speech: multiVoiceSpeech.recovery,
+    } : null), [
+    isDialogueMode, dialogue.identity, text, sourceExpanded, dialogue.blocks, dialogue.speakerMappings,
+    voiceLibrary.selectedVoiceId, activeProviderId, draftProviderId, metadata.selectedModelId, selectedUserTuningPresetId,
+    naturalHandoffsEnabled, multiVoiceSpeech.recovery,
+  ])
+  const dialogueWorkspace = useDialogueWorkspace({
+    ready: !["idle", "loading"].includes(voiceLibrary.voiceStatus) &&
+      !["idle", "loading"].includes(providerKeys.providerStatus) &&
+      !["idle", "loading"].includes(metadata.modelStatus) &&
+      !["idle", "loading"].includes(generatedAudio.generatedAudioStatus) &&
+      !["idle", "loading"].includes(userTuningPresets.status),
+    draft: workspaceDraft,
+    applyDraft: applyWorkspaceDraft,
+    speech: multiVoiceSpeech, providers: providerKeys.providers ?? [],
+    archivedItems: generatedAudio.generatedAudioItems, onResult: setLatestGeneratedAudioId,
+  })
+
+  function applyWorkspaceDraft(draft: DialogueDraft | null) {
+    setDraftProviderId(draft?.providerId ?? null)
+    setText(draft?.sourceText ?? DEFAULT_TEXT)
+    setSourceExpanded(draft?.sourceExpanded ?? true)
+    setSelectedUserTuningPresetId(draft?.selectedUserTuningPresetId ?? null)
+    setVoiceAssignments([])
+    dialogue.restoreState({
+      blocks: draft?.blocks ?? [], speakerMappings: draft?.speakerMappings ?? [],
+      identity: draft?.identity, mode: draft ? "dialogue" : "range",
+    })
+    if (draft) {
+      voiceLibrary.setSelectedVoiceId(draft.sourceVoiceId ?? "")
+      metadata.restoreSelectedModelId(draft.modelId)
+      handleNaturalHandoffsEnabledChange(draft.naturalHandoffs)
+      setLatestGenerationMode("dialogue")
+    }
+  }
+
   const sectionStatuses = useMemo(
     () =>
       buildWorkflowSectionStatuses({
@@ -280,7 +356,7 @@ export function useVoiceStudioController() {
     }
     textarea.style.height = "auto"
     textarea.style.height = `${textarea.scrollHeight}px`
-  }, [text])
+  }, [text, sourceExpanded, dialogue.mode])
 
   useEffect(() => {
     let isMounted = true
@@ -358,10 +434,71 @@ export function useVoiceStudioController() {
     }
   }
 
-  async function generateSpeech() {
+  function importDialogue() {
+    if (isSpeechGenerating || dialogueWorkspace.isRestoring) return
+    const importSource = () => {
+      if (!dialogue.importFromText(text)) {
+        setSourceError("Enter speakable dialogue before importing.")
+        return
+      }
+      setSourceError(null)
+      setSourceExpanded(false)
+      window.requestAnimationFrame(() => document.getElementById("dialogue-source-toggle")?.focus({ preventScroll: true }))
+    }
+    if (dialogue.blocks.length > 0) {
+      confirmation.requestConfirmation({
+        title: "Reimport Dialogue?",
+        body: "This replaces the current rows, row edits, and voice overrides with the source text. Matching speaker mappings are kept.",
+        confirmLabel: "Reimport Dialogue",
+        destructive: true,
+        onConfirm: importSource,
+      })
+    } else importSource()
+  }
+
+  async function reviseDialogueRows(ids: string[], voiceSettings?: VoiceTuningValues) {
+    if (!canGenerate || dialogueWorkspace.isRestoring || !dialogueRevision.canRevise || !dialogueBaseline) return
+    if (ids.length === 0 && !dialogueRevision.spacingChanged) return
+    const selected = new Set(ids)
+    setLatestGenerationMode("dialogue")
+    const draft = buildDialogueScriptSnapshot({
+      dialogueBlocks: dialogue.blocks.map(block => voiceSettings && selected.has(block.id) ? { ...block, voiceSettings } : block), speakerMappings: dialogue.speakerMappings,
+      sourceVoiceId: voiceLibrary.selectedVoice?.id, text: dialogue.segmentBuild.text,
+      segmentGapMs: naturalHandoffsEnabled ? null : 0,
+    })
+    const generatedResult = await multiVoiceSpeech.reviseSpeech({
+      defaultVoice: voiceLibrary.selectedVoice!,
+      tuning, selectedTuningPresetId, selectedUserTuningPreset,
+      naturalHandoffs: naturalHandoffsEnabled,
+      providerKey: providerKeys.activeProviderKey,
+      segments: dialogue.segmentBuild.segments.filter(s => selected.has(s.clientSegmentId!)).map(s => ({
+        segmentId: s.clientSegmentId!, text: s.text, voiceId: s.voiceId, voiceSettings: voiceSettings ?? s.voiceSettings ?? tuning,
+      })),
+      segmentGapMs: dialogueRevision.spacingChanged ? (naturalHandoffsEnabled ? null : 0) : undefined,
+      scriptSnapshot: revisionScriptSnapshot(dialogueBaseline.scriptSnapshot, draft, ids),
+      storageLimitBytes: generatedAudio.storageLimitBytes,
+    })
+    if (generatedResult) setLatestGeneratedAudioId(generatedResult.id)
+  }
+
+  function regenerateDialogueVoiceRows(rowId: string, voiceSettings: VoiceTuningValues) {
+    if (!canGenerate || dialogueWorkspace.isRestoring || !dialogueRevision.canRevise) return
+    const voiceId = dialogue.segmentBuild.segments.find(segment => segment.clientSegmentId === rowId)?.voiceId
+    if (!voiceId) return
+    const ids = dialogue.segmentBuild.segments.filter(segment => segment.voiceId === voiceId).map(segment => segment.clientSegmentId!)
+    dialogue.applyBlockVoiceSettingsToMatchingVoice(rowId, voiceSettings)
+    void reviseDialogueRows(ids, voiceSettings)
+  }
+
+  async function generateSpeech(forceAll = false) {
+    if (isSpeechGenerating || dialogueWorkspace.isRestoring || !isSelectedUserTuningPresetAvailable || hasDraftProviderMismatch) return
     if (isDialogueMode) {
+      if (!forceAll && dialogueRevision.canRevise) {
+        return reviseDialogueRows(dialogueRevision.changedIds)
+      }
       setLatestGenerationMode("dialogue")
       const generatedResult = await multiVoiceSpeech.generateSpeech({
+        dialogueId: dialogue.identity,
         backendDefaultModelId: metadata.backendDefaultModelId,
         canUseProvider: providerKeys.canUseProvider,
         defaultVoice: voiceLibrary.selectedVoice,
@@ -694,10 +831,30 @@ export function useVoiceStudioController() {
   }
 
   return {
+    dialogueRowStates: Object.fromEntries(dialogue.blocks.map(block => [block.id, dialogueRowState(
+      block.id, dialogueBaseline, dialogueRevision,
+      multiVoiceSpeech.jobDialogueId === dialogue.identity ? multiVoiceSpeech.job : null,
+    )])),
+    regenerateDialogueVoiceRows,
+    importDialogue,
+    sourceError,
+    dialogueWorkspace,
+    isDialogueConnecting: dialogueWorkspace.isRestoring && multiVoiceSpeech.status !== "processing",
+    draftProviderChange: hasDraftProviderMismatch ? {
+      saved: draftProviderId!, current: activeProviderId ?? "Unavailable",
+      onAccept: () => { setDraftProviderId(activeProviderId); setSelectedUserTuningPresetId(null) },
+    } : null,
+    sourceExpanded,
+    setSourceExpanded,
+    dialogueRevision,
+    dialogueBaseline,
+    generateAllSpeech: () => { if (canGenerate) void generateSpeech(true) },
+    regenerateDialogueRow: (rowId: string) => { void reviseDialogueRows([rowId]) },
+    canGenerateDialogueChanges: canGenerate && (!dialogueRevision.canRevise || dialogueRevision.changedIds.length > 0 || dialogueRevision.spacingChanged),
     activeSectionId: workflowNavigation.activeSectionId,
     applyUserTuningPreset,
     archiveStorageError,
-    canGenerate,
+    canGenerate: canGenerate && !dialogueWorkspace.isRestoring,
     cancelGeneration,
     characterCount,
     confirmation,
@@ -705,6 +862,8 @@ export function useVoiceStudioController() {
     dialogueSpeechSegmentCount,
     effectiveVoiceSettingsByVoiceId,
     estimatedCredits,
+    estimatedCharacterCount,
+    fullGenerationEstimate,
     generatedAudio,
     handleGenerate,
     handleStorageLimitChange,
@@ -742,7 +901,7 @@ export function useVoiceStudioController() {
     setIsSampleProcessingExpanded,
     setNaturalHandoffsEnabled: handleNaturalHandoffsEnabledChange,
     setText: handleTextChange,
-    scriptRestoreWarning,
+    scriptRestoreWarning: !isSelectedUserTuningPresetAvailable ? "The saved tuning preset is unavailable. Select a preset or adjust tuning before generating." : scriptRestoreWarning,
     speech,
     speechError: activeSpeechError,
     speechStatus: activeSpeechStatus,
@@ -761,7 +920,7 @@ export function useVoiceStudioController() {
     assignVoiceToSelection,
     clearVoiceAssignments,
     clearUserTuningPresetSelection,
-    isSpeechGenerating,
+    isSpeechGenerating: isSpeechGenerating || dialogueWorkspace.isRestoring,
     multiVoiceSpeech,
     multiVoiceSegmentResultUrls: multiVoiceSpeech.segmentResultUrls,
     removeVoiceAssignment,
