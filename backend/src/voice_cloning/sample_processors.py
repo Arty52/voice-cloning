@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 from dataclasses import dataclass, replace
 import importlib
 import os
 from pathlib import Path
 from typing import Any, Awaitable, TypeVar
+
+from voice_transcription.contracts import InferenceError, Turn as _DiarizationTurn, Word as _TranscribedWord
+from voice_transcription.legacy import FasterWhisperTranscriber, PyannoteDiarizer
+from voice_transcription.normalize import transcribed_words
 
 from .config import Settings
 from .models import (
@@ -18,6 +23,7 @@ from .models import (
     SpeakerTranscriptWord,
 )
 from .samples import load_sample_file
+from .transcript_timing import has_valid_word_timing, is_valid_time_range
 from .services.sample_processing import (
     DEFAULT_ISOLATION_PROCESSING_PRESET_ID,
     DEFAULT_TRIM_SILENCE_PROCESSING_PRESET_ID,
@@ -223,8 +229,8 @@ class DiarizationSampleProcessor:
         self.settings = settings
         os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
         self._lock = asyncio.Lock()
-        self._pipeline: Any | None = None
-        self._whisper_model: Any | None = None
+        self._diarizer: PyannoteDiarizer | None = None
+        self._transcriber: FasterWhisperTranscriber | None = None
 
     @property
     def engine_name(self) -> str:
@@ -286,52 +292,29 @@ class DiarizationSampleProcessor:
     def _diarize(self, normalized_path: Path) -> tuple["_DiarizationTurn", ...]:
         if not self.settings.sample_processing_hf_token:
             raise SampleProcessingServiceError("Hugging Face token is required for speaker diarization.", 503)
-        os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
-        dependencies = _load_diarization_dependencies()
-        if self._pipeline is None:
-            try:
-                self._pipeline = dependencies.pipeline_class.from_pretrained(
-                    self.settings.sample_processing_pyannote_model,
-                    token=self.settings.sample_processing_hf_token,
-                )
-            except Exception as exc:
-                raise SampleProcessingServiceError(
-                    "pyannote diarization model could not be loaded. Accept model conditions and check the Hugging Face token.",
-                    503,
-                ) from exc
-            if self._pipeline is None:
-                raise SampleProcessingServiceError(
-                    "pyannote diarization model could not be loaded. Accept model conditions and check the Hugging Face token.",
-                    503,
-                )
+        if self._diarizer is None:
+            self._diarizer = PyannoteDiarizer(
+                _load_diarization_dependencies().pipeline_class,
+                self.settings.sample_processing_pyannote_model,
+                self.settings.sample_processing_hf_token,
+            )
         try:
-            diarization = self._pipeline(str(normalized_path))
-        except Exception as exc:
-            raise SampleProcessingServiceError("Speaker diarization failed.", 502) from exc
-        turns = _diarization_turns(diarization)
-        if not turns:
-            raise SampleProcessingServiceError("Speaker diarization did not detect any speakers.", 422)
-        return turns
+            return self._diarizer.diarize(normalized_path).turns
+        except InferenceError as exc:
+            raise SampleProcessingServiceError(exc.detail, exc.status_code) from exc
 
     def _transcribe(self, normalized_path: Path) -> tuple["_TranscribedWord", ...]:
-        dependencies = _load_diarization_dependencies()
-        if self._whisper_model is None:
-            try:
-                self._whisper_model = dependencies.whisper_model_class(
-                    self.settings.sample_processing_whisper_model,
-                    device=self.settings.sample_processing_whisper_device,
-                    compute_type=self.settings.sample_processing_whisper_compute_type,
-                )
-            except Exception as exc:
-                raise SampleProcessingServiceError(
-                    "Whisper transcription model could not be loaded. Check the configured model and local cache.",
-                    503,
-                ) from exc
+        if self._transcriber is None:
+            self._transcriber = FasterWhisperTranscriber(
+                _load_diarization_dependencies().whisper_model_class,
+                self.settings.sample_processing_whisper_model,
+                self.settings.sample_processing_whisper_device,
+                self.settings.sample_processing_whisper_compute_type,
+            )
         try:
-            segments, _ = self._whisper_model.transcribe(str(normalized_path), word_timestamps=True)
-        except Exception as exc:
-            raise SampleProcessingServiceError("Whisper transcription failed.", 502) from exc
-        return _transcribed_words(segments)
+            return self._transcriber.transcribe(normalized_path)
+        except InferenceError as exc:
+            raise SampleProcessingServiceError(exc.detail, exc.status_code) from exc
 
     async def _attach_speaker_streams(
         self,
@@ -374,16 +357,15 @@ class DiarizationSampleProcessor:
                     ),
                 )
             )
-        return SpeakerSeparationResult(
-            kind="speakerSeparation",
+        return replace(
+            result,
             speakers=tuple(speakers),
-            transcript=result.transcript,
         )
 
 
 def create_sample_processor(
     settings: Settings,
-) -> DemucsSampleProcessor | FFmpegSampleProcessor | DiarizationSampleProcessor | CompositeSampleProcessor | UnavailableSampleProcessor:
+) -> SampleProcessor:
     processors: list[SampleProcessor] = []
     if settings.sample_processing_engine == "demucs":
         processors.append(DemucsSampleProcessor(settings))
@@ -391,10 +373,13 @@ def create_sample_processor(
         processors.append(FFmpegSampleProcessor(settings))
     if settings.sample_processing_enable_diarization:
         processors.append(DiarizationSampleProcessor(settings))
+    if settings.sample_processing_enable_diarization or settings.transcription_worker_url or importlib.util.find_spec('faster_whisper') is not None:
+        from .transcription_processor import TranscriptionSampleProcessor
+        processors.append(TranscriptionSampleProcessor(settings))
     if not processors:
         return UnavailableSampleProcessor()
     if len(processors) == 1:
-        return processors[0]  # type: ignore[return-value]
+        return processors[0]
     return CompositeSampleProcessor(tuple(processors))
 
 
@@ -579,21 +564,6 @@ class _DiarizationDependencies:
     whisper_model_class: Any
 
 
-@dataclass(frozen=True)
-class _DiarizationTurn:
-    start_seconds: float
-    end_seconds: float
-    speaker_label: str
-
-
-@dataclass(frozen=True)
-class _TranscribedWord:
-    text: str
-    start_seconds: float
-    end_seconds: float
-    has_word_alignment: bool = True
-
-
 def _load_diarization_dependencies() -> _DiarizationDependencies:
     try:
         pyannote_audio = importlib.import_module("pyannote.audio")
@@ -619,77 +589,18 @@ def _required_diarization_symbol(module: Any, name: str) -> Any:
         ) from exc
 
 
-def _diarization_turns(diarization: Any) -> tuple[_DiarizationTurn, ...]:
-    annotation = getattr(diarization, "speaker_diarization", diarization)
-    if hasattr(annotation, "itertracks"):
-        raw_turns = annotation.itertracks(yield_label=True)
-    else:
-        raw_turns = annotation
-    turns: list[_DiarizationTurn] = []
-    for raw_turn in raw_turns:
-        parsed = _parse_diarization_turn(raw_turn)
-        if parsed is not None:
-            turns.append(parsed)
-    turns.sort(key=lambda turn: (turn.start_seconds, turn.end_seconds, turn.speaker_label))
-    return tuple(turns)
-
-
-def _parse_diarization_turn(raw_turn: object) -> _DiarizationTurn | None:
-    if not isinstance(raw_turn, tuple):
-        return None
-    if len(raw_turn) == 3:
-        segment, _, speaker_label = raw_turn
-    elif len(raw_turn) == 2:
-        segment, speaker_label = raw_turn
-    else:
-        return None
-    start_seconds = _optional_float(getattr(segment, "start", None))
-    end_seconds = _optional_float(getattr(segment, "end", None))
-    if start_seconds is None or end_seconds is None or end_seconds <= start_seconds:
-        return None
-    return _DiarizationTurn(
-        start_seconds=start_seconds,
-        end_seconds=end_seconds,
-        speaker_label=str(speaker_label),
-    )
-
-
 def _transcribed_words(segments: object) -> tuple[_TranscribedWord, ...]:
-    words: list[_TranscribedWord] = []
-    for segment in segments:
-        segment_words = getattr(segment, "words", None)
-        if segment_words is not None:
-            parsed_words = [_transcribed_word_from_object(word) for word in segment_words]
-            words.extend(word for word in parsed_words if word is not None)
-            continue
-        parsed_segment = _transcribed_word_from_object(segment, has_word_alignment=False)
-        if parsed_segment is not None:
-            words.append(parsed_segment)
-    words.sort(key=lambda word: (word.start_seconds, word.end_seconds))
-    return tuple(words)
-
-
-def _transcribed_word_from_object(
-    value: object,
-    *,
-    has_word_alignment: bool = True,
-) -> _TranscribedWord | None:
-    text = str(getattr(value, "word", getattr(value, "text", ""))).strip()
-    start_seconds = _optional_float(getattr(value, "start", None))
-    end_seconds = _optional_float(getattr(value, "end", None))
-    if not text or start_seconds is None or end_seconds is None or end_seconds <= start_seconds:
-        return None
-    return _TranscribedWord(
-        text=text,
-        start_seconds=start_seconds,
-        end_seconds=end_seconds,
-        has_word_alignment=has_word_alignment,
-    )
+    try:
+        return transcribed_words(segments)
+    except InferenceError as exc:
+        raise SampleProcessingServiceError(exc.detail, exc.status_code) from exc
 
 
 def _speaker_separation_result_from_words(
     turns: tuple[_DiarizationTurn, ...],
     words: tuple[_TranscribedWord, ...],
+    *,
+    attribution_turns: tuple[_DiarizationTurn, ...] | None = None,
 ) -> SpeakerSeparationResult:
     speaker_ids = _speaker_ids_by_diarization_label(turns)
     speaker_labels = {
@@ -700,7 +611,7 @@ def _speaker_separation_result_from_words(
     def resolve_speaker(original_label: str) -> str:
         return speaker_ids[original_label]
 
-    items = _transcript_items_from_words(words, turns, resolve_speaker)
+    items = _transcript_items_from_words(words, attribution_turns or turns, resolve_speaker)
     if not items:
         items = _fallback_transcript_items_from_turns(turns, resolve_speaker)
 
@@ -753,12 +664,23 @@ def _transcript_items_from_words(
         if not current_words or current_speaker_id is None:
             return
         item_id = f"item-{len(items) + 1}"
+        start_seconds = min(word.start_seconds for word in current_words)
+        end_seconds = max(word.end_seconds for word in current_words)
+        if not is_valid_time_range(start_seconds, end_seconds):
+            raise SampleProcessingServiceError(
+                "Whisper transcription has no usable timing for a passage.", 502,
+            )
+        has_word_alignment = all(word.has_word_alignment for word in current_words) and has_valid_word_timing(
+            start_seconds,
+            end_seconds,
+            ((word.start_seconds, word.end_seconds) for word in current_words),
+        )
         items.append(
             SpeakerTranscriptItem(
                 id=item_id,
                 text=_join_words(current_words),
-                start_seconds=current_words[0].start_seconds,
-                end_seconds=current_words[-1].end_seconds,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
                 speaker_id=current_speaker_id,
                 words=(
                     tuple(
@@ -770,7 +692,7 @@ def _transcript_items_from_words(
                         )
                         for index, word in enumerate(current_words)
                     )
-                    if all(word.has_word_alignment for word in current_words)
+                    if has_word_alignment
                     else None
                 ),
             )
@@ -782,7 +704,11 @@ def _transcript_items_from_words(
         speaker_label = _speaker_label_for_range(word.start_seconds, word.end_seconds, turns)
         speaker_id = resolve_speaker(speaker_label)
         gap_seconds = word.start_seconds - current_words[-1].end_seconds if current_words else 0
-        if current_speaker_id != speaker_id or gap_seconds > 0.8:
+        # Keep a segment-level fallback from disabling its neighbors' word timing.
+        fallback_boundary = bool(current_words) and (
+            not word.has_word_alignment or not current_words[-1].has_word_alignment
+        )
+        if current_speaker_id != speaker_id or gap_seconds > 0.8 or fallback_boundary:
             flush()
             current_speaker_id = speaker_id
         current_words.append(word)
@@ -838,7 +764,11 @@ def _overlap_seconds(first_start: float, first_end: float, second_start: float, 
 
 
 def _join_words(words: list[_TranscribedWord]) -> str:
-    text = " ".join(word.text.strip() for word in words if word.text.strip())
+    return _join_word_texts([word.text for word in words])
+
+
+def _join_word_texts(words: list[str]) -> str:
+    text = " ".join(word.strip() for word in words if word.strip())
     for punctuation in (".", ",", "?", "!", ";", ":"):
         text = text.replace(f" {punctuation}", punctuation)
     return text

@@ -45,6 +45,7 @@ from ..models import (
 from ..persistence.database import SessionFactory, unit_of_work
 from ..persistence.jobs import SqlAlchemySampleProcessingJobRepository
 from ..samples import load_sample_file, sample_hash, save_sample_file, save_uploaded_sample_stream, slugify_voice_name
+from ..transcript_timing import has_valid_word_timing, is_valid_time_range
 from .cancellation import cancel_and_drain_task
 from .media_commands import (
     positive_float_from_payload as _positive_float_from_payload,
@@ -183,6 +184,8 @@ class SampleProcessingRequest:
     processing_preset_label: str | None = None
     max_output_bytes: int | None = None
     source_selection: SampleProcessingSourceSelection | None = None
+    transcription_options: dict[str, object] | None = None
+    report_transcription_progress: object = None
 
 
 @dataclass(frozen=True)
@@ -420,7 +423,15 @@ class SampleProcessingService:
         trim_candidates: bool | None = None,
         isolation_preset_id: str | None = None,
         trim_preset_id: str | None = None,
+        transcription_engine_id: str | None = None,
+        language: str | None = None,
     ) -> SampleProcessingJob:
+        transcription_options = None
+        if operation_id == "transcribe":
+            from ..transcription_client import validate_options
+            transcription_options = validate_options(transcription_engine_id, language, detect_speakers)
+            if workflow_steps is not None:
+                raise SampleProcessingServiceError("Transcription cannot be used inside a processing stack.", 422)
         resolved_source_preference = _normalize_source_preference(source_preference)
         if operation_id == "prepareVoice":
             if workflow_steps is not None:
@@ -490,6 +501,7 @@ class SampleProcessingService:
                 workflow_mode=workflow_mode,
                 steps=job_steps,
                 source_selection=source_selection,
+                transcription_options=transcription_options,
             )
             self._jobs[job_id] = job
             self._persist_job(job)
@@ -504,6 +516,7 @@ class SampleProcessingService:
                 processing_preset_id=first_step.processing_preset_id,
                 processing_preset_label=first_step.processing_preset_label,
                 source_selection=source_selection,
+                transcription_options=transcription_options,
             )
             self._tasks[job_id] = asyncio.create_task(self._run_job(job_id, request, resolved_steps))
             return job
@@ -1406,6 +1419,8 @@ class SampleProcessingService:
                     processing_preset_id=workflow_step.processing_preset_id,
                     processing_preset_label=workflow_step.processing_preset_label,
                     max_output_bytes=self.settings.max_source_upload_bytes,
+                    transcription_options=initial_request.transcription_options,
+                    report_transcription_progress=lambda progress: self._update_job(job_id, transcription_progress=progress),
                 )
                 try:
                     processed_result = await self.processor.process(request)
@@ -1990,6 +2005,12 @@ class SampleProcessingService:
         processing_preset_id: str | None,
         workflow_steps: tuple[SampleProcessingWorkflowStepInput, ...] | None,
     ) -> tuple[ResolvedSampleProcessingWorkflowStep, ...]:
+        if operation_id == "transcribe" and workflow_steps is None:
+            if processing_preset_id:
+                raise SampleProcessingServiceError("Transcription does not accept a processing preset.", 422)
+            return (ResolvedSampleProcessingWorkflowStep(operation=self._enabled_operation("transcribe")),)
+        if workflow_steps is not None and any(step.operation_id == "transcribe" for step in workflow_steps):
+            raise SampleProcessingServiceError("Transcription cannot be used inside a processing stack.", 422)
         if workflow_steps is None:
             if not operation_id:
                 raise SampleProcessingServiceError("Operation is required.", 422)
@@ -2024,7 +2045,8 @@ class SampleProcessingService:
         )
 
     def _enabled_operation(self, operation_id: SampleProcessingOperationId) -> SampleProcessingOperation:
-        for operation in self.operations():
+        operations = self.processor.operations() if operation_id == "transcribe" else self.operations()
+        for operation in operations:
             if operation.id == operation_id:
                 if operation.enabled:
                     return operation
@@ -2124,21 +2146,22 @@ class SampleProcessingService:
         return path
 
     def _validate_speaker_separation_result(self, result: SpeakerSeparationResult) -> None:
-        if result.kind != "speakerSeparation":
+        if result.kind not in {"speakerSeparation", "transcript"}:
             raise SampleProcessingServiceError("Speaker separation result kind is invalid.", 500)
         speaker_ids = [speaker.id for speaker in result.speakers]
-        if not speaker_ids or len(speaker_ids) != len(set(speaker_ids)):
+        if (not speaker_ids and result.kind != "transcript") or len(speaker_ids) != len(set(speaker_ids)):
             raise SampleProcessingServiceError("Speaker separation result has invalid speakers.", 500)
-        known_speaker_ids = set(speaker_ids)
+        known_speaker_ids: set[str | None] = set(speaker_ids)
+        if result.kind == "transcript":
+            known_speaker_ids.add(None)
         item_ids: set[str] = set()
         word_ids: set[str] = set()
-        speaker_id_by_item_id: dict[str, str] = {}
+        speaker_id_by_item_id: dict[str, str | None] = {}
         for item in result.transcript.items:
             if not item.id or item.id in item_ids or item.speaker_id not in known_speaker_ids:
                 raise SampleProcessingServiceError("Speaker separation transcript is invalid.", 500)
-            if item.start_seconds < 0 or item.end_seconds <= item.start_seconds:
+            if not is_valid_time_range(item.start_seconds, item.end_seconds):
                 raise SampleProcessingServiceError("Speaker separation transcript timing is invalid.", 500)
-            previous_word_end_seconds = item.start_seconds
             for word in item.words or ():
                 if (
                     not word.id.strip()
@@ -2147,16 +2170,13 @@ class SampleProcessingService:
                     or not word.text.strip()
                 ):
                     raise SampleProcessingServiceError("Speaker separation word alignment is invalid.", 500)
-                if (
-                    not math.isfinite(word.start_seconds)
-                    or not math.isfinite(word.end_seconds)
-                    or word.start_seconds < previous_word_end_seconds
-                    or word.end_seconds <= word.start_seconds
-                    or word.end_seconds > item.end_seconds
-                ):
-                    raise SampleProcessingServiceError("Speaker separation word alignment timing is invalid.", 500)
                 word_ids.add(word.id)
-                previous_word_end_seconds = word.end_seconds
+            if not has_valid_word_timing(
+                item.start_seconds,
+                item.end_seconds,
+                ((word.start_seconds, word.end_seconds) for word in item.words or ()),
+            ):
+                raise SampleProcessingServiceError("Speaker separation word alignment timing is invalid.", 500)
             item_ids.add(item.id)
             speaker_id_by_item_id[item.id] = item.speaker_id
         for speaker in result.speakers:
@@ -3245,7 +3265,8 @@ def apply_speaker_assignment_metadata(
     )
     item_ids_by_speaker_id: dict[str, list[str]] = {speaker.id: [] for speaker in result.speakers}
     for item in updated_items:
-        item_ids_by_speaker_id[item.speaker_id].append(item.id)
+        if item.speaker_id is not None:
+            item_ids_by_speaker_id[item.speaker_id].append(item.id)
     updated_speakers: list[SpeakerSeparationSpeaker] = []
     for speaker in result.speakers:
         assigned_name = speaker.assigned_name
@@ -3259,8 +3280,8 @@ def apply_speaker_assignment_metadata(
                 transcript_item_ids=tuple(item_ids_by_speaker_id[speaker.id]),
             )
         )
-    return SpeakerSeparationResult(
-        kind="speakerSeparation",
+    return replace(
+        result,
         speakers=tuple(updated_speakers),
         transcript=SpeakerSeparationTranscript(items=updated_items),
     )
@@ -3291,9 +3312,8 @@ def apply_transcript_text_updates(
         else item
         for item in result.transcript.items
     )
-    return SpeakerSeparationResult(
-        kind="speakerSeparation",
-        speakers=result.speakers,
+    return replace(
+        result,
         transcript=SpeakerSeparationTranscript(items=updated_items),
     )
 

@@ -27,7 +27,7 @@ setup: install-backend install-frontend
 install-backend:
 	$(PYTHON) -m venv $(VENV_DIR)
 	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PYTHON) -m pip install -e "backend[dev]"
+	$(VENV_PYTHON) -m pip install -e transcription -e "backend[dev]"
 
 install-backend-processing: install-backend
 	$(VENV_PYTHON) -m pip install -e "backend[dev,sample-processing]"
@@ -84,3 +84,22 @@ smoke-live:
 
 clean-cache:
 	rm -f storage/voice-cache.json
+
+MODEL ?= parakeet-mlx
+WORKER_PYTHON ?= python3.12
+WORKER_ROOT ?= $(CURDIR)/storage/transcription-worker
+WORKER_ENV := .venv-transcription
+
+.PHONY: worker-setup worker-start worker-stop worker-doctor worker-prepare
+worker-setup:
+	$(WORKER_PYTHON) -m venv $(WORKER_ENV)
+	$(WORKER_ENV)/bin/python -m pip install -e 'transcription[worker,mac]'
+	$(WORKER_ENV)/bin/python -m voice_transcription.cli init --root '$(WORKER_ROOT)'
+worker-start:
+	$(WORKER_ENV)/bin/python -m voice_transcription.cli start --root '$(WORKER_ROOT)'
+worker-stop:
+	$(WORKER_ENV)/bin/python -m voice_transcription.cli stop --root '$(WORKER_ROOT)'
+worker-doctor:
+	$(WORKER_ENV)/bin/python -m voice_transcription.cli doctor --root '$(WORKER_ROOT)'
+worker-prepare:
+	$(WORKER_ENV)/bin/python -m voice_transcription.cli prepare --root '$(WORKER_ROOT)' --model '$(MODEL)'
