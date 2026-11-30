@@ -50,3 +50,9 @@ it("rebuilds a timed source for archived row edits without losing cue windows", 
   const edited = [{ ...original[0], text: "Updated line." }]
   expect(parseSubtitleScript(subtitleSource(edited), "script.srt")).toEqual(edited)
 })
+
+it.each(["\n\n\n", "\n\n\n\n", "\n \n\t\n\n"])("accepts extra blank separators in SRT and VTT", separator => {
+  const second = "2\n00:00:09,000 --> 00:00:10,000\nNext."
+  expect(parseSubtitleScript(srt() + separator + second, "script.srt")).toHaveLength(2)
+  expect(parseSubtitleScript("WEBVTT" + separator + "00:02.800 --> 00:08.000\nHello" + separator + "00:09.000 --> 00:10.000\nNext.", "script.vtt")).toHaveLength(2)
+})

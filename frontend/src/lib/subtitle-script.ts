@@ -12,7 +12,7 @@ export function parseSubtitleScript(source: string, filename: string): MultiVoic
   if (new TextEncoder().encode(source).length > MAX_SUBTITLE_FILE_BYTES) throw new Error("Subtitle files must be 128 KB or smaller.")
   const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim()
   if (!normalized) throw new Error("The subtitle file is empty.")
-  const sections = normalized.split(/\n[ \t]*\n/)
+  const sections = normalized.split(/\n(?:[ \t]*\n)+/).map(section => section.trim()).filter(Boolean)
   if (extension === "vtt") {
     const header = sections.shift()!
     if (!/^WEBVTT(?:[ \t][^\n]*)?(?:\n[^\n]*)*$/.test(header) || header.includes("-->")) {
