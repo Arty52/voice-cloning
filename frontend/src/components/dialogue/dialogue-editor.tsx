@@ -1,3 +1,4 @@
+import { formatSubtitleTime, hasSubtitleTiming } from "@/lib/subtitle-timing"
 import { RefreshCw, Save, SlidersHorizontal, UserPlus, X } from "lucide-react"
 import { useMemo, type KeyboardEvent } from "react"
 
@@ -74,6 +75,7 @@ export function DialogueEditor({
     }
     return count
   }, [dialogue.blocks])
+  const singleVoiceSubtitle = dialogue.isTimed && dialogue.speakerLabels.length === 0
   const selectedRowsLabel = formatCount(dialogue.selectedBlockCount, "Selected Row")
   const canAssignRows = dialogue.selectedBlockCount > 0 && voices.length > 0 && !isGenerating
   const assignRowsDisabledReason = getAssignRowsDisabledReason({
@@ -105,7 +107,7 @@ export function DialogueEditor({
             >
               {dialogue.allBlocksSelected ? "Clear Selection" : "Select All"}
             </Button>
-            <VoicePickerControl
+            {singleVoiceSubtitle ? null : <VoicePickerControl
               description="Choose the voice for the selected dialogue rows."
               disabled={!canAssignRows}
               disabledTooltip={assignRowsDisabledReason}
@@ -115,7 +117,7 @@ export function DialogueEditor({
               triggerLabel="Assign Selected"
               preview={preview}
               voices={voices}
-            />
+            />}
           </div>
         </div>
 
@@ -302,7 +304,7 @@ function DialogueRow({
               <Field>
                 <FieldLabel htmlFor={speakerId}>Speaker</FieldLabel>
                 <Input
-                  disabled={isGenerating}
+                  disabled={isGenerating || dialogue.isTimed}
                   id={speakerId}
                   onChange={(event) => dialogue.updateBlockSpeakerLabel(block.id, event.target.value)}
                   onKeyDown={preventFormSubmitOnEnter}
@@ -317,6 +319,7 @@ function DialogueRow({
             <Badge variant={overrideVoice ? "accent" : "secondary"}>
               {effectiveVoice?.name ?? "Mapping Required"}
             </Badge>
+            {block.startTimeMs != null && block.endTimeMs != null ? <Badge variant="secondary">{formatSubtitleTime(block.startTimeMs)} → {formatSubtitleTime(block.endTimeMs)}</Badge> : null}
             {hasCustomRowTuning ? <Badge variant="accent">Custom Tuning</Badge> : null}
             {providerTuningControls.length > 0 ? (
               <Popover>
@@ -379,7 +382,7 @@ function DialogueRow({
                 </PopoverContent>
               </Popover>
             ) : null}
-            <VoicePickerControl
+            {dialogue.isTimed && !block.speakerLabel ? null : <VoicePickerControl
               description="Choose a row-specific voice."
               disabled={isGenerating || voices.length === 0}
               disabledTooltip={voices.length === 0 ? "Add a voice before assigning dialogue rows." : null}
@@ -390,7 +393,7 @@ function DialogueRow({
               triggerLabel={overrideVoice ? "Change Override" : "Override Voice"}
               preview={preview}
               voices={voices}
-            />
+            />}
             {overrideVoice ? (
               <Button
                 disabled={isGenerating}
@@ -447,7 +450,7 @@ function resolveDialogueRowVoice({
   const mapping = block.speakerLabel
     ? speakerMappings.find((candidate) => candidate.speakerLabel === block.speakerLabel)
     : null
-  const overrideVoice = voices.find((voice) => voice.id === block.voiceId) ?? null
+  const overrideVoice = hasSubtitleTiming(block) && !block.speakerLabel ? null : voices.find((voice) => voice.id === block.voiceId) ?? null
   const mappedVoice = voices.find((voice) => voice.id === mapping?.voiceId) ?? null
   const effectiveVoice = overrideVoice ?? mappedVoice ?? (block.speakerLabel ? null : defaultVoice)
 

@@ -1,3 +1,4 @@
+import { SubtitleImport } from "@/components/dialogue/subtitle-import"
 import { Pencil, Save, Sparkles, Trash2, UserPlus } from "lucide-react"
 import { type FormEvent, type RefObject } from "react"
 
@@ -34,6 +35,8 @@ type SpeechInputPanelProps = {
   dialogueActions?: DialogueEditingActions
   sourceExpanded?: boolean
   onSourceExpandedChange?: (expanded: boolean) => void
+  onImportSubtitle?: (file: File) => void
+  isReadingSubtitle?: boolean
   onImportDialogue?: () => void
   sourceError?: string | null
   assignmentError: string | null
@@ -81,6 +84,8 @@ export function SpeechInputPanel({
   dialogueActions,
   sourceExpanded = true,
   onSourceExpandedChange = () => {},
+  onImportSubtitle,
+  isReadingSubtitle = false,
   onImportDialogue,
   sourceError,
   assignmentError,
@@ -130,7 +135,7 @@ export function SpeechInputPanel({
     voices,
   })
   const quickAssignmentVoices = assignedVoices(assignments, voices)
-  const showNaturalHandoffs = assignments.length > 0 || (isDialogueMode && dialogue.segmentBuild.segments.length > 0)
+  const showNaturalHandoffs = !(isDialogueMode && dialogue.isTimed) && (assignments.length > 0 || (isDialogueMode && dialogue.segmentBuild.segments.length > 0))
   return (
     <form
       aria-busy={isGenerating}
@@ -199,8 +204,16 @@ export function SpeechInputPanel({
         </Button> : null}
       </div>
 
+      {onImportSubtitle ? <SubtitleImport disabled={isGenerating} isReading={isReadingSubtitle} onFileSelect={onImportSubtitle} /> : null}
+      {isDialogueMode && dialogue.isTimed ? (
+        <Alert className="mb-4">
+          <AlertTitle>Subtitle Timing</AlertTitle>
+          <AlertDescription>Cue starts and gaps are preserved. Short speech is padded with silence; long speech is sped up to fit without changing pitch. Edit timestamps in Script Source and reimport to change timing. Row previews play at their original generated speed.</AlertDescription>
+        </Alert>
+      ) : null}
+
       {isDialogueMode ? (
-        <DialogueSource expanded={sourceExpanded} onExpandedChange={onSourceExpandedChange} hasRows={dialogue.blocks.length > 0} disabled={isGenerating} text={text} textRef={textRef} onTextChange={onTextChange} onImport={onImportDialogue ?? (() => dialogue.importFromText(text))} />
+        <DialogueSource timed={dialogue.isTimed} expanded={sourceExpanded} onExpandedChange={onSourceExpandedChange} hasRows={dialogue.blocks.length > 0} disabled={isGenerating} text={text} textRef={textRef} onTextChange={onTextChange} onImport={onImportDialogue ?? (() => dialogue.importFromText(text))} />
       ) : <Field>
         <div className="flex items-center justify-between gap-3">
           <FieldLabel htmlFor="speech-text">{isDialogueMode ? "Script Source" : "Text to Speak"}</FieldLabel>

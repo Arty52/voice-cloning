@@ -1,3 +1,4 @@
+import { useSubtitleImport } from "@/hooks/use-subtitle-import"
 import { copySubtitleTiming } from "@/lib/subtitle-timing"
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
@@ -435,6 +436,29 @@ export function useVoiceStudioController() {
     }
   }
 
+  const subtitleImport = useSubtitleImport({
+    disabled: isSpeechGenerating || dialogueWorkspace.isRestoring,
+    onError: setSourceError,
+    onImport: (source, filename) => {
+      const applyImport = () => {
+        dialogue.importFromText(source, filename)
+        setText(source)
+        setVoiceAssignments([])
+        setTextSelection({ start: 0, end: 0, text: "" })
+        setSourceError(null)
+        setSourceExpanded(false)
+        setScriptRestoreWarning(null)
+      }
+      if (hasDraftScriptState()) {
+        confirmation.requestConfirmation({
+          title: "Import Subtitle Script?",
+          body: "This replaces the current script, dialogue rows, and voice overrides with the subtitle cues. Matching character mappings are kept.",
+          confirmLabel: "Import Subtitles", destructive: true, onConfirm: applyImport,
+        })
+      } else applyImport()
+    },
+  })
+
   function importDialogue() {
     if (isSpeechGenerating || dialogueWorkspace.isRestoring) return
     const importSource = () => {
@@ -843,6 +867,7 @@ export function useVoiceStudioController() {
     )])),
     regenerateDialogueVoiceRows,
     importDialogue,
+    subtitleImport,
     sourceError,
     dialogueWorkspace,
     isDialogueConnecting: dialogueWorkspace.isRestoring && multiVoiceSpeech.status !== "processing",

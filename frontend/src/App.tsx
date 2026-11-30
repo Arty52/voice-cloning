@@ -65,6 +65,7 @@ function AppContents() {
     dialogue,
     dialogueSpeechSegmentCount,
     importDialogue,
+    subtitleImport,
     sourceExpanded,
     setSourceExpanded,
     sourceError,
@@ -309,6 +310,8 @@ function AppContents() {
             sourceExpanded={sourceExpanded}
             onSourceExpandedChange={setSourceExpanded}
             onImportDialogue={importDialogue}
+            onImportSubtitle={subtitleImport.importFile}
+            isReadingSubtitle={subtitleImport.isReading}
             sourceError={sourceError}
             dialogueActions={{
               rowStates: dialogueRowStates,

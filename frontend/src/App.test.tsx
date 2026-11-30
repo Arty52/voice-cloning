@@ -1212,6 +1212,26 @@ describe("App", () => {
     vi.unstubAllGlobals()
   })
 
+  it("imports subtitle cues with one source voice and retains the draft on an empty file", async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await screen.findByLabelText(/text to speak/i)
+    const subtitle = new File(["subtitle"], "welcome.srt", { type: "application/x-subrip" })
+    Object.defineProperty(subtitle, "arrayBuffer", { value: async () => new TextEncoder().encode("1\n00:00:02,800 --> 00:00:08,000\nWelcome.\n\n2\n00:00:08,500 --> 00:00:13,500\nNext cue.").buffer })
+    await user.upload(screen.getByLabelText("Import Subtitles"), subtitle)
+    expect(await screen.findByText("00:00:02.800 → 00:00:08.000")).toBeInTheDocument()
+    expect(screen.getByText("00:00:08.500 → 00:00:13.500")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Dialogue Rows" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Override Voice" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Assign Selected" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("checkbox", { name: "Natural Handoffs" })).not.toBeInTheDocument()
+    const empty = new File([], "empty.srt")
+    Object.defineProperty(empty, "arrayBuffer", { value: async () => new ArrayBuffer(0) })
+    await user.upload(screen.getByLabelText("Import Subtitles"), empty)
+    expect(await screen.findByText("The subtitle file is empty.")).toBeInTheDocument()
+    expect(screen.getByText("00:00:02.800 → 00:00:08.000")).toBeInTheDocument()
+  })
+
   it("loads voices and auto-expands long text", async () => {
     const user = userEvent.setup()
     renderApp()
