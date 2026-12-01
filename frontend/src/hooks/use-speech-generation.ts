@@ -133,6 +133,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
         createdAt,
         generationElapsedMs,
         modelId: response.modelId || submittedModelId || backendDefaultModelId || BACKEND_DEFAULT_MODEL_LABEL,
+        providerId: response.providerId || response.voiceDefinition?.engine || providerId || provider?.id || undefined,
         requestId: response.requestId,
         scriptSnapshot,
         tuningMetadata: response.voiceDefinition ? {

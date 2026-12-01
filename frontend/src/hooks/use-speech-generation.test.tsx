@@ -179,7 +179,7 @@ it("generates local recipes without provider credentials and archives the exact 
     provider: null, providerId: null, providerKey: null, selectedModelId: "", selectedTuningPresetId: "custom",
     selectedVoice: { ...voice, voiceDefinition: definition }, storageLimitBytes: 100, text: "Local speech", tuning: { stability: .8 } }))
   expect(result.current.status).toBe("success")
-  expect(persistGeneratedAudio).toHaveBeenCalledWith(expect.objectContaining({ tuningMetadata: expect.objectContaining({
+  expect(persistGeneratedAudio).toHaveBeenCalledWith(expect.objectContaining({ providerId: "qwen-mlx", tuningMetadata: expect.objectContaining({
     providerId: "qwen-mlx", voiceDefinition: definition, adjustedSettings: [],
   }) }), 100)
   const body = fetchMock.mock.calls[0][1]?.body as FormData

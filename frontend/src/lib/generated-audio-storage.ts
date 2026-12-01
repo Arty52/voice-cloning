@@ -20,6 +20,7 @@ export const GENERATED_AUDIO_STORAGE_LIMIT_PRESETS_BYTES = [25, 50, 100, 250].ma
 export const GENERATED_AUDIO_DATABASE_VERSION = 2
 
 export type StoredGeneratedAudio = {
+  providerId?: string
   id: string
   blob: Blob
   sizeBytes: number
@@ -40,6 +41,7 @@ export type StoredGeneratedAudio = {
 }
 
 export type SaveGeneratedAudioInput = {
+  providerId?: string
   blob: Blob
   id?: string
   createdAt?: string
