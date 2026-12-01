@@ -47,6 +47,11 @@ class ElevenLabsProvider:
     def resolve_key(self, api_key_override: str | None) -> ProviderKeyContext:
         return resolve_elevenlabs_key(self.settings, api_key_override)
 
+    @property
+    def remix(self):
+        from .elevenlabs_remix import ElevenLabsRemix
+        return ElevenLabsRemix(self.settings)
+
     def normalize_voice_settings(
         self,
         values: Mapping[str, Any] | None,
