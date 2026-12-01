@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
 import { useVoiceLab } from "./use-voice-lab"
+import { useVoiceLibrary } from "./use-voice-library"
 import { voiceLabApi, type VoiceLabPreview } from "@/lib/voice-lab-api"
 import { DEFAULT_ACOUSTICS } from "@/lib/voice-lab-acoustics"
 import { EMPTY_LAB_DRAFT, VOICE_LAB_DRAFT_KEY, readVoiceLabDraft } from "@/lib/voice-lab-draft"
@@ -62,6 +63,34 @@ it("restores the saved draft and preview after reload", async () => {
   expect(result.current.audition?.acoustics?.pace).toBe(.9)
   unmount()
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview")
+})
+
+it("keeps one library entry when saving the same preview again after reload", async () => {
+  const savedVoice = { ...voice, id: "new", name: "New" }
+  const fetchVoices = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ defaultVoiceId: voice.id, voices: [voice] })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ defaultVoiceId: voice.id, voices: [voice, savedVoice] })))
+  vi.stubGlobal("fetch", fetchVoices)
+  const useWorkspace = () => {
+    const library = useVoiceLibrary()
+    const lab = useVoiceLab({ ...options, voices: library.voices, selectedVoiceId: library.selectedVoiceId, onSaved: library.addSavedVoice })
+    return { library, lab }
+  }
+  const first = renderHook(useWorkspace)
+  await waitFor(() => expect(first.result.current.lab.canRender).toBe(true))
+  await act(() => first.result.current.lab.render())
+  act(() => first.result.current.lab.setName("New"))
+  await act(() => first.result.current.lab.save())
+  expect(first.result.current.library.voices.map(item => item.id)).toEqual([voice.id, savedVoice.id])
+  first.unmount()
+
+  const restored = renderHook(useWorkspace)
+  await waitFor(() => expect(restored.result.current.library.voiceStatus).toBe("success"))
+  await waitFor(() => expect(restored.result.current.lab.audition).not.toBeNull())
+  await act(() => restored.result.current.lab.save())
+  expect(voiceLabApi.save).toHaveBeenCalledTimes(2)
+  expect(restored.result.current.library.voices.map(item => item.id)).toEqual([voice.id, savedVoice.id])
+  expect(restored.result.current.library.selectedVoiceId).toBe(savedVoice.id)
 })
 
 it("rejects malformed drafts and restores safe defaults", () => {
