@@ -293,6 +293,7 @@ def voice_asset_payload(asset: VoiceAsset) -> dict[str, object]:
         "voicePresetId": asset.voice_preset_id,
         "voiceSettingsByProvider": asset.voice_settings_by_provider,
         "processingSteps": [voice_processing_step_payload(step) for step in asset.processing_steps],
+        **({"voiceDefinition": asset.voice_definition.payload()} if asset.voice_definition else {}),
     }
 
 

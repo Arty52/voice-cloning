@@ -37,6 +37,14 @@ class VoiceRecord(Base):
     source_sha256: Mapped[str | None] = mapped_column(String(64))
     voice_preset_id: Mapped[str] = mapped_column(String(64), default="standardNarration", nullable=False)
     voice_settings_by_provider: Mapped[dict[str, Any]] = mapped_column(_json_document(), default=dict, nullable=False)
+    voice_definition: Mapped[dict[str, Any] | None] = mapped_column(_json_document())
+
+
+class VoiceRecipeSourceRecord(Base):
+    __tablename__ = "voice_recipe_sources"
+
+    voice_id: Mapped[str] = mapped_column(String(128), ForeignKey("voices.id", ondelete="CASCADE"), primary_key=True)
+    source_voice_id: Mapped[str] = mapped_column(String(128), ForeignKey("voices.id", ondelete="RESTRICT"), primary_key=True)
 
 
 class VoiceProcessingStepRecord(Base):

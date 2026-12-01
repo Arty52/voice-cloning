@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .voice_recipes import VoiceDefinition
+
 
 VoiceSampleMode = Literal["excerpt", "sourceWindow"]
 VoicePresetId = Literal["standardNarration", "animatedDialogue"]
@@ -82,6 +84,7 @@ class VoiceAsset:
     voice_preset_id: VoicePresetId = DEFAULT_VOICE_PRESET_ID
     voice_settings_by_provider: dict[str, dict[str, object]] = field(default_factory=dict)
     processing_steps: tuple[VoiceProcessingStep, ...] = ()
+    voice_definition: VoiceDefinition | None = None
 
 
 @dataclass(frozen=True)
