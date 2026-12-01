@@ -144,7 +144,8 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     finally { if (requestId === sequence.current) setStarting(false) }
   }
   async function save() {
-    if (!job || !candidate || !draft.name.trim() || saving || expired) return
+    // The backend can recover an already-promoted remix after preview expiry.
+    if (!job || !candidate || !draft.name.trim() || saving) return
     setSaving(true); setError(null)
     try {
       const voice = await voiceLabApi.save(job.id, { name: draft.name.trim(), candidateId: candidate.id,

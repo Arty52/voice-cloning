@@ -145,8 +145,9 @@ it("renders a two-source identity and invalidates it when the balance changes", 
   expect(result.current.draft.jobId).toBeNull()
 })
 
-it("requires remix direction and prevents saving expired provider candidates", async () => {
+it("requires remix direction and shows the server's expiry rejection", async () => {
   vi.mocked(voiceLabApi.get).mockResolvedValue({ ...job, candidates: [{ ...job.candidates[0], expiresAt: 1 }] })
+  vi.mocked(voiceLabApi.save).mockRejectedValueOnce(new Error("This remix preview has expired. Render a fresh preview."))
   const { result } = renderHook(() => useVoiceLab(options))
   act(() => result.current.selectMode("remix"))
   await waitFor(() => expect(result.current.capabilities).not.toBeNull())
@@ -157,7 +158,22 @@ it("requires remix direction and prevents saving expired provider candidates", a
   await waitFor(() => expect(result.current.expired).toBe(true))
   act(() => result.current.setName("Expired"))
   await act(() => result.current.save())
-  expect(voiceLabApi.save).not.toHaveBeenCalled()
+  expect(voiceLabApi.save).toHaveBeenCalledOnce()
+  expect(result.current.error).toBe("This remix preview has expired. Render a fresh preview.")
+  expect(options.onSaved).not.toHaveBeenCalled()
+})
+
+it("allows recovery of an already-promoted remix after expiry and reload", async () => {
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, mode: "remix", engine: "elevenlabs",
+    sourceVoiceId: voice.id, jobId: job.id, name: "Recovered Voice" }))
+  vi.mocked(voiceLabApi.get).mockResolvedValue({ ...job, candidates: [{ ...job.candidates[0], expiresAt: 1 }] })
+  const { result } = renderHook(() => useVoiceLab(options))
+  await waitFor(() => expect(result.current.audition).not.toBeNull())
+  expect(result.current.expired).toBe(true)
+  await act(() => result.current.save())
+  expect(voiceLabApi.save).toHaveBeenCalledWith(job.id, expect.objectContaining({ name: "Recovered Voice", candidateId: job.candidates[0].id }), "private-key")
+  expect(options.onSaved).toHaveBeenCalledOnce()
+  expect(result.current.saved?.id).toBe("new")
 })
 
 

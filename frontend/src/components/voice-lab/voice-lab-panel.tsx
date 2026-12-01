@@ -108,7 +108,7 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
             {lab.job.candidates.map((candidate, index) => <ToggleGroupItem className="data-[state=on]:bg-primary/15 data-[state=on]:text-primary" key={candidate.id} value={candidate.id}>Candidate {index + 1}</ToggleGroupItem>)}
           </ToggleGroup>
         </Field></FieldGroup>}
-        {lab.expired && <Alert><AlertTitle>Preview Expired</AlertTitle><AlertDescription>Render a fresh remix before saving a voice.</AlertDescription></Alert>}
+        {lab.expired && <Alert><AlertTitle>Preview Expired</AlertTitle><AlertDescription>If a previous save reached your provider account, Save Voice can finish it. Otherwise, render a fresh preview.</AlertDescription></Alert>}
         {lab.audition ? <>
           <div className="mb-3 flex flex-col gap-3">
             <ToggleGroup type="single" variant="outline" value={lab.bypass ? "original" : "shaped"} aria-label="Audition Version"
@@ -128,7 +128,7 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
         {lab.saved && <Alert><AlertTitle>Voice Saved</AlertTitle><AlertDescription>{lab.saved.name} is ready in your voice library.</AlertDescription></Alert>}
       </CardContent>
       <CardFooter>
-        <Button disabled={!lab.audition || lab.job?.status !== "success" || !lab.draft.name.trim() || lab.saving || lab.expired || Boolean(lab.saved)} onClick={() => void lab.save()}>
+        <Button disabled={!lab.audition || lab.job?.status !== "success" || !lab.draft.name.trim() || lab.saving || Boolean(lab.saved)} onClick={() => void lab.save()}>
           {lab.saving ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <Save data-icon="inline-start" />}{lab.saving ? "Saving Voice" : "Save Voice"}</Button>
         {lab.saved && <Button variant="secondary" onClick={onGenerate}>Use In Generate Speech</Button>}
       </CardFooter>
