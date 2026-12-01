@@ -9,6 +9,7 @@ import { ActionMenu, type ActionMenuItem } from "@/components/ui/action-menu"
 import { Badge } from "@/components/ui/badge"
 import type { GeneratedAudioServerExportItem } from "@/lib/generated-audio-export-api"
 import type { BrowserArchiveExportLedgerEntry } from "@/lib/generated-audio-export-ledger"
+import { extensionForContentType } from "@/lib/generated-audio-export-metadata"
 import { formatNumber } from "@/lib/formatters"
 import { cn } from "@/lib/utils"
 import type { GeneratedResult } from "@/types"
@@ -191,7 +192,7 @@ function buildGeneratedAudioActionItems({
   }
 
   items.push({
-    download: `voice-clone-${item.appVoiceId}-${item.id}.mp3`,
+    download: `voice-clone-${item.appVoiceId}-${item.id}${extensionForContentType(item.contentType)}`,
     href: item.url,
     icon: <Download aria-hidden="true" className="size-4" />,
     label: "Download",
