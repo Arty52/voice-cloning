@@ -11,6 +11,7 @@ const source = { id: "lab", kind: "voicePreview" as const, label: "Audition", ur
 const raw = { id: "raw", kind: "voicePreview" as const, label: "Original", url: "blob:raw" }
 function wrapper({ children }: { children: React.ReactNode }) { return <PlaybackControllerProvider>{children}</PlaybackControllerProvider> }
 beforeEach(() => {
+  shaped.seek.mockReset()
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue()
@@ -66,6 +67,19 @@ it("stops at the selected range", async () => {
   act(() => vi.mocked(createShapedPlaybackSession).mock.calls[0][1](3.2, false))
   expect(shaped.seek).toHaveBeenLastCalledWith(3)
   expect(result.current.snapshot).toMatchObject({ currentTimeSeconds: 3, status: "paused", activeRange: null })
+})
+
+it.each(["seek", "skip"] as const)("preserves the range endpoint when %s crosses it", async intent => {
+  shaped.seek.mockImplementation(position => vi.mocked(createShapedPlaybackSession).mock.calls[0][1](position, false))
+  const { result } = renderHook(usePlaybackController, { wrapper })
+  act(() => { result.current.dispatch({ type: "replaceSource", source }); result.current.dispatch({ type: "playRange", startSeconds: 1, endSeconds: 3 }) })
+  await waitFor(() => expect(result.current.snapshot.status).toBe("playing"))
+  act(() => result.current.dispatch(intent === "seek" ? { type: "seek", positionSeconds: 5 } : { type: "skip", seconds: 4 }))
+  expect(shaped.seek).toHaveBeenLastCalledWith(3)
+  expect(result.current.snapshot).toMatchObject({ currentTimeSeconds: 3, status: "paused", activeRange: null })
+  act(() => result.current.dispatch({ type: "play" }))
+  await waitFor(() => expect(result.current.snapshot.status).toBe("playing"))
+  expect(shaped.seek).toHaveBeenLastCalledWith(3)
 })
 
 it("surfaces worklet errors and ignores errors from a replaced source", async () => {

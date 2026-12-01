@@ -237,9 +237,9 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
       }
       const duration = currentSnapshot.durationSeconds
       const nextPosition = duration === null ? Math.max(0, positionSeconds) : clamp(positionSeconds, 0, duration)
+      updateSnapshot((current) => ({ ...current, currentTimeSeconds: nextPosition }))
       if (currentSnapshot.source.acoustics) shapedRef.current?.seek(nextPosition)
       else audio.currentTime = nextPosition
-      updateSnapshot((current) => ({ ...current, currentTimeSeconds: nextPosition }))
     },
     [updateSnapshot]
   )
