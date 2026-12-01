@@ -4,6 +4,8 @@
  * contracts only describe controlled state and user intent.
  */
 
+import type { AcousticSettings } from "@/lib/voice-lab-acoustics"
+
 export type PlaybackSourceKind =
   | "generatedAudio"
   | "preparedAudio"
@@ -15,6 +17,7 @@ export type PlaybackLoadState = "idle" | "loading" | "ready" | "error"
 export type PlaybackStatus = "idle" | "paused" | "playing" | "ended" | "error"
 
 export type PlaybackSource = {
+  acoustics?: AcousticSettings
   id: string
   kind: PlaybackSourceKind
   label: string
@@ -39,6 +42,7 @@ export type PlaybackRange = {
 }
 
 export type PlaybackIntent =
+  | { type: "setAcoustics"; settings: AcousticSettings }
   | { type: "clear" }
   | { type: "clearRange" }
   | { type: "pause" }
