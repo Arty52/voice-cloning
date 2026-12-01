@@ -153,6 +153,36 @@ def test_manifest_recipe_import_is_idempotent(tmp_path):
     assert database.get_asset(saved.id).voice_definition == saved.voice_definition
 
 
+@pytest.mark.parametrize("kind", ["shape", "blend"])
+def test_manifest_recipe_import_remaps_conflicting_source_ids(tmp_path, monkeypatch, kind):
+    manifest = VoiceLibrary(make_settings(tmp_path))
+    source = manifest.add_processed_sample("Source", sample(), ())
+    recipe = definition(source)
+    if kind == "blend":
+        partner = manifest.add_processed_sample("Partner", sample(b"partner"), ())
+        recipe = recipe.model_copy(update={"kind": "blend", "sources": (*recipe.sources, RecipeSource(voice_id=partner.id, sha256=partner.sha256))})
+    saved = manifest.add_processed_sample("Derived", sample(b"preview"), (), voice_definition=recipe)
+    database = postgres_library(tmp_path)
+    existing = replace(source, file_path="existing.wav", sha256=hashlib.sha256(b"existing").hexdigest())
+    (database.assets_dir / existing.file_path).write_bytes(b"existing")
+    with unit_of_work(database.session_factory) as session:
+        SqlAlchemyVoiceRepository(session).save_asset(existing)
+    # A manifest's file order must not determine whether its dependencies import.
+    original_list = VoiceLibrary.list_assets
+    monkeypatch.setattr(VoiceLibrary, "list_assets", lambda self: list(reversed(original_list(self))))
+
+    report = database.import_manifest()
+    imported_id = f"{source.id}-import-{source.sha256[:8]}"
+    imported_recipe = database.get_asset(saved.id).voice_definition
+    assert report.renamed_conflicts == 1
+    assert imported_recipe.sources[0] == RecipeSource(voice_id=imported_id, sha256=source.sha256)
+    assert database.get_asset(source.id).sha256 == existing.sha256
+    assert database.import_manifest().already_imported == (3 if kind == "blend" else 2)
+    assert database.get_asset(saved.id).voice_definition == imported_recipe
+    with pytest.raises(HTTPException, match="saved Voice Lab recipe"):
+        database.delete_asset(imported_id)
+
+
 @pytest.mark.parametrize("value", [{}, [], "", False])
 def test_empty_recipe_json_is_not_treated_as_a_raw_voice(tmp_path, value):
     from voice_cloning.persistence.models import VoiceRecord

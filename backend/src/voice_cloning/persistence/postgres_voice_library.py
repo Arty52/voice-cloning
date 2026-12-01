@@ -326,7 +326,8 @@ class PostgresVoiceLibrary(VoiceLibrary):
         manifest_library = VoiceLibrary(self.settings)
         imported = already_imported = renamed_conflicts = skipped_missing_files = 0
         default_id_by_manifest_id: dict[str, str] = {}
-        for asset in manifest_library.list_assets():
+        # Establish all raw-source ID mappings before importing dependent recipes.
+        for asset in sorted(manifest_library.list_assets(), key=lambda item: item.voice_definition is not None):
             active_path = manifest_library.resolve_asset_path(asset)
             if not active_path.exists():
                 skipped_missing_files += 1
@@ -351,6 +352,13 @@ class PostgresVoiceLibrary(VoiceLibrary):
                         renamed_conflicts += 1
                     else:
                         imported += 1
+                    if target_asset.voice_definition:
+                        definition = target_asset.voice_definition
+                        target_asset = replace(target_asset, voice_definition=VoiceDefinition.model_validate({
+                            **definition.payload(), "sources": [
+                                {"voiceId": default_id_by_manifest_id.get(source.voice_id, source.voice_id), "sha256": source.sha256}
+                                for source in definition.sources],
+                        }))
                     repository.save_asset(target_asset)
                     for staged_path, final_path in staged_moves:
                         final_path.parent.mkdir(parents=True, exist_ok=True)
