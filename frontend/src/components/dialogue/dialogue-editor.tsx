@@ -1,3 +1,4 @@
+import { isLocalVoice } from "@/lib/voice-definition"
 import { formatSubtitleTime, hasSubtitleTiming } from "@/lib/subtitle-timing"
 import { RefreshCw, Save, SlidersHorizontal, UserPlus, X } from "lucide-react"
 import { useMemo, type KeyboardEvent } from "react"
@@ -319,9 +320,10 @@ function DialogueRow({
             <Badge variant={overrideVoice ? "accent" : "secondary"}>
               {effectiveVoice?.name ?? "Mapping Required"}
             </Badge>
+            {isLocalVoice(effectiveVoice) && <Badge>Local Qwen</Badge>}
             {block.startTimeMs != null && block.endTimeMs != null ? <Badge variant="secondary">{formatSubtitleTime(block.startTimeMs)} → {formatSubtitleTime(block.endTimeMs)}</Badge> : null}
-            {hasCustomRowTuning ? <Badge variant="accent">Custom Tuning</Badge> : null}
-            {providerTuningControls.length > 0 ? (
+            {hasCustomRowTuning && !isLocalVoice(effectiveVoice) ? <Badge variant="accent">Custom Tuning</Badge> : null}
+            {providerTuningControls.length > 0 && !isLocalVoice(effectiveVoice) ? (
               <Popover>
                 <PopoverTrigger asChild>
                   <Button

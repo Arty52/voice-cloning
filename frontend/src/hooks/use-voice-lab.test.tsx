@@ -132,3 +132,61 @@ it("invalidates account-bound previews when the provider key changes", async () 
   expect(result.current.audition).toBeNull()
   expect(voiceLabApi.remove).toHaveBeenCalledWith(job.id, "first-key")
 })
+
+it("renders a two-source identity and invalidates it when the balance changes", async () => {
+  const { result } = renderHook(() => useVoiceLab({ ...options, voices: [voice, { ...voice, id: "second", name: "Second" }] }))
+  act(() => result.current.selectMode("blend"))
+  await waitFor(() => expect(result.current.canRender).toBe(true))
+  expect(result.current.draft.secondVoiceId).toBe("second")
+  await act(() => result.current.render())
+  expect(voiceLabApi.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "blend", engine: "qwen-mlx", sourceVoiceId: "first", secondVoiceId: "second", weightB: .5 }), "private-key")
+  act(() => result.current.changeIdentity({ weightB: .75 }))
+  expect(result.current.audition).toBeNull()
+  expect(result.current.draft.jobId).toBeNull()
+})
+
+it("requires remix direction and shows the server's expiry rejection", async () => {
+  vi.mocked(voiceLabApi.get).mockResolvedValue({ ...job, candidates: [{ ...job.candidates[0], expiresAt: 1 }] })
+  vi.mocked(voiceLabApi.save).mockRejectedValueOnce(new Error("This remix preview has expired. Render a fresh preview."))
+  const { result } = renderHook(() => useVoiceLab(options))
+  act(() => result.current.selectMode("remix"))
+  await waitFor(() => expect(result.current.capabilities).not.toBeNull())
+  expect(result.current.canRender).toBe(false)
+  act(() => result.current.changeIdentity({ prompt: "A warmer speaking voice" }))
+  expect(result.current.canRender).toBe(true)
+  await act(() => result.current.render())
+  await waitFor(() => expect(result.current.expired).toBe(true))
+  act(() => result.current.setName("Expired"))
+  await act(() => result.current.save())
+  expect(voiceLabApi.save).toHaveBeenCalledOnce()
+  expect(result.current.error).toBe("This remix preview has expired. Render a fresh preview.")
+  expect(options.onSaved).not.toHaveBeenCalled()
+})
+
+it("allows recovery of an already-promoted remix after expiry and reload", async () => {
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, mode: "remix", engine: "elevenlabs",
+    sourceVoiceId: voice.id, jobId: job.id, name: "Recovered Voice" }))
+  vi.mocked(voiceLabApi.get).mockResolvedValue({ ...job, candidates: [{ ...job.candidates[0], expiresAt: 1 }] })
+  const { result } = renderHook(() => useVoiceLab(options))
+  await waitFor(() => expect(result.current.audition).not.toBeNull())
+  expect(result.current.expired).toBe(true)
+  await act(() => result.current.save())
+  expect(voiceLabApi.save).toHaveBeenCalledWith(job.id, expect.objectContaining({ name: "Recovered Voice", candidateId: job.candidates[0].id }), "private-key")
+  expect(options.onSaved).toHaveBeenCalledOnce()
+  expect(result.current.saved?.id).toBe("new")
+})
+
+
+it("omits the remembered blend partner when rendering Shape or Remix", async () => {
+  const { result } = renderHook(() => useVoiceLab({ ...options, voices: [voice, { ...voice, id: "second" }] }))
+  act(() => result.current.selectMode("blend"))
+  expect(result.current.draft.secondVoiceId).toBe("second")
+  for (const mode of ["shape", "remix"] as const) {
+    act(() => result.current.selectMode(mode))
+    await act(() => result.current.render())
+    expect(voiceLabApi.start).toHaveBeenLastCalledWith(expect.objectContaining({ mode, secondVoiceId: null }), "private-key")
+  }
+  act(() => result.current.selectMode("blend"))
+  await act(() => result.current.render())
+  expect(voiceLabApi.start).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "blend", secondVoiceId: "second" }), "private-key")
+})

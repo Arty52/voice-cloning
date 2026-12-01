@@ -32,10 +32,10 @@ export function dialogueRevisionState({ dialogueId, baseline, segments, provider
   const canRevise = Boolean(baseline && linked && !fullGenerationReason)
   const changedIds = canRevise ? segments.filter((segment, i) => {
     const previous = baseline!.job.segments[i]
-    return segment.text.trim() !== previous.text.trim() || segment.voiceId !== previous.voiceId || !voiceTuningValuesEqual(
+    return segment.text.trim() !== previous.text.trim() || segment.voiceId !== previous.voiceId || (previous.voiceDefinition?.engine !== "qwen-mlx" && !voiceTuningValuesEqual(
       { ...defaults, ...(segment.voiceSettings ?? tuning) },
       { ...defaults, ...(previous.voiceSettings ?? baseline!.tuning) },
-    )
+    ))
   }).map(s => s.clientSegmentId!) : []
   const spacingChanged = Boolean(canRevise && !segments.some(hasSubtitleTiming) && naturalHandoffs !== (baseline!.naturalHandoffs ?? baseline!.job.segmentGapMs > 0))
   return { canRevise, changedIds, fullGenerationReason, linked, spacingChanged }

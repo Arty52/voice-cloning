@@ -125,6 +125,8 @@ The Docker build uses CPU-only PyTorch, Torchaudio, and TorchCodec wheels when `
 
 ## Documentation
 
+- [Voice Lab: Shape, Blend, And Remix](docs/VOICE_LAB.md)
+
 - [Usage Guide](docs/USAGE.md): setup, key permissions, privacy model, cost notes, recording, and long-upload workflows.
 - [API Reference](docs/API.md): local API routes, request fields, response headers, and provider metadata shapes.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): missing keys, scoped permissions, ports, quota errors, and cleanup.

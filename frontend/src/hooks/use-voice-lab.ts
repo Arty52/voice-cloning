@@ -19,6 +19,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState<VoiceAsset | null>(null)
   const [bypass, setBypass] = useState(false)
+  const [now, setNow] = useState(Date.now)
   const sequence = useRef(0)
   const lastKey = useRef(providerKey)
   const playback = usePlaybackOwner("voice-lab")
@@ -28,6 +29,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   const engine = draft.mode === "shape" && source?.voiceDefinition ? source.voiceDefinition.engine : draft.engine
   const candidate = job?.candidates.find(item => item.id === draft.candidateId) ?? job?.candidates[0]
   const candidateAudioUrl = candidate?.audioUrl
+  const expired = Boolean(candidate?.expiresAt && candidate.expiresAt * 1000 <= now)
   const rendering = starting || job?.status === "pending" || job?.status === "running"
   const audition: PlaybackSource | null = url && candidate ? {
     id: `voice-lab:${candidate.id}`, kind: "voicePreview", label: "Voice Lab Audition", url,
@@ -45,6 +47,11 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     })
     return () => { disposed = true }
   }, [active, draft.sourceVoiceId, source])
+  useEffect(() => {
+    if (!active || !candidate?.expiresAt) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active, candidate?.expiresAt])
   useEffect(() => { storeVoiceLabDraft(draft) }, [draft])
   useEffect(() => {
     const previous = lastKey.current
@@ -111,6 +118,13 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     discard(); setError(null)
     setDraft(current => ({ ...current, ...change, sourceVoiceId: change.sourceVoiceId ?? sourceId, jobId: null, candidateId: "" }))
   }
+  function selectMode(mode: PreviewRequest["mode"]) {
+    const raw = voices.filter(voice => !voice.voiceDefinition)
+    const sourceVoiceId = mode === "shape" ? sourceId : raw.find(voice => voice.id === sourceId)?.id ?? raw[0]?.id ?? ""
+    const secondVoiceId = raw.find(voice => voice.id === draft.secondVoiceId && voice.id !== sourceVoiceId)?.id
+      ?? raw.find(voice => voice.id !== sourceVoiceId)?.id ?? ""
+    changeIdentity({ mode, sourceVoiceId, secondVoiceId, engine: mode === "remix" ? "elevenlabs" : mode === "blend" ? "qwen-mlx" : engine })
+  }
   function selectSource(id: string) {
     const voice = voices.find(item => item.id === id)
     changeIdentity({ sourceVoiceId: id, engine: voice?.voiceDefinition?.engine ?? engine })
@@ -119,7 +133,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   async function render() {
     discard(); setError(null); setStarting(true)
     const requestId = sequence.current
-    const request: PreviewRequest = { mode: draft.mode, engine, sourceVoiceId: sourceId, secondVoiceId: draft.secondVoiceId || null,
+    const request: PreviewRequest = { mode: draft.mode, engine, sourceVoiceId: sourceId, secondVoiceId: draft.mode === "blend" ? draft.secondVoiceId || null : null,
       text: draft.text, weightB: draft.weightB, prompt: draft.prompt, strength: draft.strength }
     try {
       const next = await voiceLabApi.start(request, providerKey)
@@ -130,6 +144,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     finally { if (requestId === sequence.current) setStarting(false) }
   }
   async function save() {
+    // The backend can recover an already-promoted remix after preview expiry.
     if (!job || !candidate || !draft.name.trim() || saving) return
     setSaving(true); setError(null)
     try {
@@ -147,9 +162,11 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   function reset() { discard(); setDraft({ ...EMPTY_LAB_DRAFT, sourceVoiceId: sourceId }); setBypass(false); setError(null) }
   const available = engine === "qwen-mlx" ? capabilities?.local.ready : capabilities?.remix.available
   const unavailableReason = engine === "qwen-mlx" ? capabilities?.local.unavailableReason : capabilities?.remix.unavailableReason
-  return { draft, source, sourceId, engine, job, candidate, capabilities, error, rendering, saving, saved, bypass, audition, playback,
-    canRender: Boolean(source && available && capabilities?.dspReady && draft.text.trim() && !rendering && !saving), unavailableReason,
-    setBypass, selectSource, changeIdentity, selectCandidate, render, save, reset, cancel: discard, setAcoustics,
+  return { draft, source, sourceId, engine, job, candidate, expired, capabilities, error, rendering, saving, saved, bypass, audition, playback,
+    canRender: Boolean(source && available && capabilities?.dspReady && draft.text.trim() && !rendering && !saving
+      && (draft.mode !== "blend" || (draft.secondVoiceId && draft.secondVoiceId !== sourceId && !source.voiceDefinition && voices.some(voice => voice.id === draft.secondVoiceId && !voice.voiceDefinition)))
+      && (draft.mode !== "remix" || (draft.prompt.trim().length >= 5 && draft.text.trim().length >= 100 && !source.voiceDefinition))), unavailableReason,
+    setBypass, selectSource, selectMode, changeIdentity, selectCandidate, render, save, reset, cancel: discard, setAcoustics,
     setName: (name: string) => { setSaved(null); setDraft(current => ({ ...current, name })) },
     activate: () => { if (audition) replaceSource(audition) },
   }
