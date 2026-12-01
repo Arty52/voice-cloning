@@ -223,6 +223,7 @@ export function PlaybackControllerProvider({ children }: { children: ReactNode }
           activeRange: null,
           error: "Unable to play this audio in the browser.",
           status: "error",
+          ...(source.acoustics ? { loadState: "error" as const } : {}),
         }))
       }
     }

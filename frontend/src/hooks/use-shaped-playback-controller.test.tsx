@@ -93,3 +93,18 @@ it("surfaces worklet errors and ignores errors from a replaced source", async ()
   act(() => fail(new Error("Late failure")))
   expect(result.current.snapshot.error).toBeNull()
 })
+
+it("marks failed shaped initialization as an error and allows a fresh retry", async () => {
+  vi.mocked(createShapedPlaybackSession).mockImplementationOnce(() => ({
+    ready: Promise.reject(new Error("Unable to decode")), dispose,
+  } as ReturnType<typeof createShapedPlaybackSession>))
+  const { result } = renderHook(usePlaybackController, { wrapper })
+  act(() => { result.current.dispatch({ type: "replaceSource", source }); result.current.dispatch({ type: "play" }) })
+  await waitFor(() => expect(result.current.snapshot.status).toBe("error"))
+  expect(result.current.snapshot.loadState).toBe("error")
+  expect(dispose).toHaveBeenCalledOnce()
+  act(() => result.current.dispatch({ type: "play" }))
+  await waitFor(() => expect(result.current.snapshot.status).toBe("playing"))
+  expect(result.current.snapshot).toMatchObject({ loadState: "ready", error: null })
+  expect(createShapedPlaybackSession).toHaveBeenCalledTimes(2)
+})
