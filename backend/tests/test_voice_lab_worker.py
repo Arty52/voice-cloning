@@ -97,6 +97,38 @@ def test_restart_marks_interrupted_and_cleans_inputs(tmp_path):
     assert not (tmp_path / "jobs" / job_id / "input-0").exists()
 
 
+def test_concurrent_deletes_share_one_complete_shutdown(tmp_path):
+    async def run():
+        manager = JobManager(tmp_path, tmp_path, process_target=fake_inference, timeout=5)
+        job_id = uuid4().hex
+        manager.reserve(job_id, "fingerprint")
+        manager.start(job_id, {"text": "wait"})
+        while manager.process is None:
+            await asyncio.sleep(.01)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original_stop = manager.stop_worker
+        stops = 0
+        async def delayed_stop():
+            nonlocal stops
+            stops += 1
+            entered.set()
+            await release.wait()
+            await original_stop()
+        manager.stop_worker = delayed_stop
+        first = asyncio.create_task(manager.delete(job_id))
+        await asyncio.wait_for(entered.wait(), 2)
+        second = asyncio.create_task(manager.delete(job_id))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.wait_for(asyncio.gather(first, second), 5)
+        assert stops == 1
+        assert manager.active is manager.task is manager.process is None
+        assert job_id not in manager.jobs
+        assert not (tmp_path / "jobs" / job_id).exists()
+        await manager.delete(job_id)
+    asyncio.run(run())
+
+
 def test_chunks_are_bounded_and_preserve_words():
     text = "A longer sentence with useful words. " * 30
     chunks = text_chunks(text)

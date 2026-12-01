@@ -18,6 +18,7 @@ class JobManager:
         self.process = self.incoming = self.outgoing = None
         self.jobs = {}
         self.active = self.task = None
+        self.lifecycle_lock = asyncio.Lock()
         (root / "jobs").mkdir(parents=True, exist_ok=True)
         for directory in (root / "jobs").iterdir():
             if not directory.is_dir():
@@ -121,11 +122,18 @@ class JobManager:
             self._prune()
 
     async def cancel(self, job_id):
+        async with self.lifecycle_lock:
+            return await self._cancel(job_id)
+
+    async def _cancel(self, job_id):
+        if job_id not in self.jobs:
+            return None
         if self.active == job_id:
-            if self.task is not None:
-                self.task.cancel()
+            task = self.task
+            if task is not None:
+                task.cancel()
                 try:
-                    await self.task
+                    await task
                 except asyncio.CancelledError:
                     await self.stop_worker()
             self.jobs[job_id].update(status="canceled", error="Synthesis was canceled.")
@@ -133,11 +141,14 @@ class JobManager:
                 if path.name != "status.json":
                     path.unlink(missing_ok=True)
             self._save(self.jobs[job_id])
-            self.active = None
-            self.task = None
+            if self.active == job_id:
+                self.active = None
+            if self.task is task:
+                self.task = None
         return self.jobs[job_id]
 
     async def delete(self, job_id):
-        await self.cancel(job_id)
-        self.jobs.pop(job_id, None)
-        shutil.rmtree(self.root / "jobs" / job_id, ignore_errors=True)
+        async with self.lifecycle_lock:
+            await self._cancel(job_id)
+            self.jobs.pop(job_id, None)
+            shutil.rmtree(self.root / "jobs" / job_id, ignore_errors=True)
