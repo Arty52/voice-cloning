@@ -1,5 +1,6 @@
 import {
   Archive,
+  AudioLines,
   CircleAlert,
   CircleCheck,
   CircleDashed,
@@ -18,7 +19,7 @@ import type { GeneratedAudioMutation } from "@/hooks/use-generated-audio-library
 import type { SampleProcessingStatus } from "@/hooks/use-sample-processing"
 import type { TranscriptWorkflowStatus } from "@/hooks/use-transcript-workflow"
 
-export type WorkflowSectionId = "overview" | "prepare" | "transcript" | "voices" | "generate" | "archive" | "provider"
+export type WorkflowSectionId = "overview" | "prepare" | "transcript" | "voices" | "lab" | "generate" | "archive" | "provider"
 
 export type WorkflowSectionGroup = "features" | "workflow"
 
@@ -102,6 +103,10 @@ export const WORKFLOW_SECTIONS: WorkflowSection[] = [
     stepLabel: "1",
   },
   {
+    description: "Shape, blend, and save reusable voices.",
+    group: "workflow", hash: "#lab", icon: AudioLines, id: "lab", label: "Voice Lab", optional: true, overviewBadgeLabel: null, stepLabel: "Optional",
+  },
+  {
     description: "Enter text, assign voices, and generate speech with contextual overrides.",
     group: "workflow",
     hash: "#generate",
@@ -160,6 +165,7 @@ export function workflowSectionHash(sectionId: WorkflowSectionId) {
 export function buildWorkflowSectionStatuses(input: WorkflowSectionStatusInput): Record<WorkflowSectionId, WorkflowSectionStatus> {
   return {
     archive: archiveStatus(input),
+    lab: neutralStatus("Create A Voice"),
     generate: generateStatus(input),
     overview: overviewStatus(),
     prepare: prepareStatus(input),

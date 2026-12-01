@@ -49,7 +49,9 @@ export function useVoiceLibrary() {
   }
 
   function addSavedVoice(voice: VoiceAsset) {
-    setVoices((current) => [...current, voice])
+    setVoices((current) => current.some(item => item.id === voice.id)
+      ? current.map(item => item.id === voice.id ? voice : item)
+      : [...current, voice])
     setSelectedVoiceId(voice.id)
     setDefaultVoiceId((current) => current || voice.id)
   }

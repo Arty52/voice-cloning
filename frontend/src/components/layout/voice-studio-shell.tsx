@@ -247,7 +247,7 @@ function ActiveSectionHeader({
           <Badge variant={section.group === "features" || section.optional ? "secondary" : "accent"}>
             {section.stepLabel}
           </Badge>
-          {section.optional ? <Badge>Optional</Badge> : null}
+          {section.optional && section.stepLabel !== "Optional" ? <Badge>Optional</Badge> : null}
         </div>
         <h2 className="text-2xl font-semibold tracking-normal">{section.label}</h2>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{section.description}</p>

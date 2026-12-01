@@ -38,6 +38,7 @@ describe("workflow sections", () => {
       "overview",
       "prepare",
       "voices",
+      "lab",
       "generate",
       "archive",
       "provider",
