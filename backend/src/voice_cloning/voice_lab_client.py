@@ -1,6 +1,7 @@
 """Backend-only native voice transport. Worker credentials never reach browsers."""
 import asyncio
 import base64
+import hashlib
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -9,6 +10,7 @@ import httpx
 
 from .config import Settings
 from .models import VoiceSample
+from .voice_recipes import AcousticSettings
 
 
 class VoiceLabError(Exception):
@@ -23,7 +25,7 @@ class VoiceLabClient:
 
     def _client(self):
         if not self.settings.voice_lab_worker_url:
-            raise VoiceLabError("Start and configure the local voice engine to create Qwen voices.")
+            raise VoiceLabError("Start and configure the local voice worker for synthesis and acoustic processing.")
         path = (Path(self.settings.voice_lab_worker_token_path) if self.settings.voice_lab_worker_token_path
                 else self.settings.storage_dir / "voice-lab-worker" / "token")
         try:
@@ -52,6 +54,13 @@ class VoiceLabClient:
                 "weightB": weight_b, "modelRevision": revision, "seed": seed}
         return await self._run(body)
 
+    async def process(self, audio: bytes, settings: AcousticSettings) -> bytes:
+        if settings.bypass:
+            return audio
+        return await self._run({"operation": "process", "audio": {
+            "sha256": hashlib.sha256(audio).hexdigest(), "audio": base64.b64encode(audio).decode()},
+            "settings": settings.model_dump(by_alias=True)})
+
     async def _run(self, body: dict) -> bytes:
         job_id = uuid4().hex
         async with self._client() as client:
@@ -61,7 +70,8 @@ class VoiceLabClient:
                     message = {401: "Local voice engine authentication failed.",
                         409: "The local voice engine is busy. Wait for the current render or cancel it.",
                         422: "The local voice engine rejected the settings or source audio.",
-                        503: "Prepare the local Qwen engine before rendering."}[response.status_code]
+                        503: ("Build the native acoustic processor before applying acoustic edits." if body.get("operation") == "process"
+                              else "Prepare the local Qwen engine before rendering.")}[response.status_code]
                     raise VoiceLabError(message, response.status_code)
                 response.raise_for_status()
                 deadline = time.monotonic() + 600
@@ -74,9 +84,9 @@ class VoiceLabClient:
                         response.raise_for_status()
                         return response.content
                     if job["status"] in ("error", "canceled", "interrupted"):
-                        raise VoiceLabError("Local synthesis did not complete. Check source audio and retry.", 502)
+                        raise VoiceLabError("Local voice processing did not complete. Check source audio and retry.", 502)
                     if time.monotonic() >= deadline:
-                        raise VoiceLabError("Local synthesis timed out.", 504)
+                        raise VoiceLabError("Local voice processing timed out.", 504)
                     await asyncio.sleep(.25)
             except (httpx.HTTPError, ValueError, KeyError) as exc:
                 raise VoiceLabError("The local voice engine connection failed. Retry after checking its status.") from exc
