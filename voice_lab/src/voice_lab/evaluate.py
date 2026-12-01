@@ -39,6 +39,7 @@ def run_evaluation(manifest: Path, root: Path, engine_id: str, run_id: str, *,
     identifier(run_id)
     artifacts = artifacts_for(engine_id)
     corpus = load_corpus(manifest)
+    grid = cases(corpus)
     if limit is not None and limit < 1:
         raise ValueError("Limit must be positive.")
     directory = root / "runs" / run_id / engine_id
@@ -58,7 +59,6 @@ def run_evaluation(manifest: Path, root: Path, engine_id: str, run_id: str, *,
             sources[key] = stored
         else:
             sources[key] = {"audio": str(destination.relative_to(directory)), **normalize_source(source, destination)}
-    grid = cases(corpus)
     configuration = {
         "engine": engine_id, "models": [asdict(item) for item in artifacts],
         "versions": package_versions(), "implementationFingerprint": implementation_fingerprint(),

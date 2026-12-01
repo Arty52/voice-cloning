@@ -72,6 +72,17 @@ def test_grid_covers_all_pairs_passages_and_ratios(tmp_path):
     assert {item["weightB"] for item in grid} == {0, .25, .5, .75, 1}
 
 
+def test_evaluation_rejects_colliding_case_ids_before_rendering(tmp_path, fake_normalization):
+    path = manifest(tmp_path)
+    data = json.loads(path.read_text())
+    data["pairs"][0]["id"], data["pairs"][1]["id"] = "a-b", "a"
+    data["texts"][0]["id"], data["texts"][1]["id"] = "c", "b-c"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="case identifiers collide"):
+        run(tmp_path)
+    assert not list((tmp_path / "runtime").rglob("*.wav"))
+
+
 def test_manifest_rejects_duplicate_pairs_and_path_like_ids(tmp_path):
     path = manifest(tmp_path)
     data = json.loads(path.read_text())

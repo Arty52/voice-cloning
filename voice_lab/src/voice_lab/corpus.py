@@ -70,12 +70,15 @@ def load_corpus(path: Path) -> Corpus:
 
 
 def cases(corpus: Corpus) -> list[dict]:
-    return [
+    grid = [
         {"id": f"{pair['id']}-{text['id']}-b{round(ratio * 100)}",
          "pairId": pair["id"], "sourceA": pair["a"], "sourceB": pair["b"],
          "textId": text["id"], "text": text["text"], "weightB": ratio, "seed": corpus.seed}
         for pair in corpus.pairs for text in corpus.texts for ratio in RATIOS
     ]
+    if len({case["id"] for case in grid}) != len(grid):
+        raise ValueError("Evaluation case identifiers collide. Rename the pair or passage identifiers.")
+    return grid
 
 
 def content_fingerprint(value) -> str:
