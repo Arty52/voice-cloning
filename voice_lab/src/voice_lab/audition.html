@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice Blend Audition</title>
+<style>
+:root{color-scheme:light dark;font-family:system-ui,sans-serif;background:light-dark(#f8f8fa,#151519);color:light-dark(#202028,#ededf0)}
+body{max-width:1080px;margin:0 auto;padding:24px}h1{font-size:26px}h2{font-size:19px}p{line-height:1.5}.muted{opacity:.75}
+.controls{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin:24px 0}label{display:flex;flex-direction:column;gap:6px}select,button{font:inherit;padding:9px;border:1px solid #8888;border-radius:6px;background:light-dark(#fff,#25252a);color:inherit}
+.inline{flex-direction:row;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:20px}.panel{min-width:0;border-top:1px solid #8885;padding-top:12px}.clip{margin:16px 0}audio{width:100%;display:block;margin:6px 0}.review{display:flex;flex-wrap:wrap;gap:12px}.review label{flex-basis:150px}.note{padding:12px;background:light-dark(#eaeaf0,#24242d);border-radius:6px}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #798ee9;outline-offset:3px}@media(max-width:420px){body{padding:14px}.grid{grid-template-columns:1fr}}
+</style>
+<h1>Voice Blend Audition</h1>
+<p>Compare one pair on three passages. Listen for a coherent identity, clear words, and consistency between passages. Ratios are embedding weights, not guaranteed perceptual percentages.</p>
+<p class="note">Local experimental audio. No files are uploaded. Transcription and waveform measurements cannot decide whether a hybrid voice sounds useful.</p>
+<div class="controls">
+<label>Source Pair<select id="pair"></select></label>
+<label>Passage<select id="passage"></select></label>
+<label class="inline"><input id="reveal" type="checkbox">Reveal Engines And Ratios</label>
+<label class="inline"><input id="match" type="checkbox" checked>Level Match Results</label>
+</div>
+<p id="text" class="note"></p>
+<div id="sources" class="grid"></div>
+<label class="inline"><input id="suitable" type="checkbox">The Reference Clips Represent The Intended Distinct Speakers</label>
+<div id="engines" class="grid"></div>
+<p class="muted">Download feedback for each engine after reviewing all passages. Run the qualification command with that JSON; listening choices alone do not override failed measurements.</p>
+<script type="application/json" id="data">__EVALUATION_DATA__</script>
+<script>
+const data=JSON.parse(document.getElementById('data').textContent);
+const pair=document.getElementById('pair'),passage=document.getElementById('passage'),reveal=document.getElementById('reveal'),match=document.getElementById('match');
+const labels=data[0].report.pairLabels;
+document.getElementById('suitable').onchange=event=>data.forEach(entry=>{entry.review.sourcesSuitable=event.target.checked});
+for(const [id,label] of Object.entries(labels)){const option=new Option(label,id);pair.add(option)}
+const textIds=[...new Set(data[0].report.configuration.cases.map(x=>x.textId))];
+textIds.forEach((id,i)=>passage.add(new Option('Passage '+(i+1),id)));
+function element(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
+let targetRms=.08;
+function player(path,label,rms){const wrap=element('div');wrap.className='clip';wrap.append(element('div',label));const audio=element('audio');audio.controls=true;audio.preload='none';audio.src=path;audio.setAttribute('aria-label',label);audio.volume=match.checked&&rms?Math.min(1,targetRms/rms):1;wrap.append(audio);return wrap}
+document.addEventListener('play',event=>{if(event.target.tagName==='AUDIO')document.querySelectorAll('audio').forEach(a=>{if(a!==event.target)a.pause()})},true);
+function download(entry){const blob=new Blob([JSON.stringify(entry.review,null,2)+'\n'],{type:'application/json'});const url=URL.createObjectURL(blob);const a=element('a');a.href=url;a.download=entry.engine+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function render(){
+ document.querySelectorAll('audio').forEach(a=>a.pause());
+ const selected=data[0].report.configuration.cases.find(x=>x.pairId===pair.value&&x.textId===passage.value);
+ const levels=data.flatMap(entry=>entry.report.records.filter(x=>x.pairId===pair.value&&x.textId===passage.value&&x.status==='success'&&x.rms>0).map(x=>x.rms));targetRms=Math.min(.08,...levels);
+ document.getElementById('text').textContent=selected.text;
+ const sourceArea=document.getElementById('sources');sourceArea.replaceChildren();
+ for(const [label,id] of [['Source A',selected.sourceA],['Source B',selected.sourceB]])sourceArea.append(player(data[0].engine+'/'+data[0].report.sources[id].audio,label,null));
+ const engineArea=document.getElementById('engines');engineArea.replaceChildren();
+ data.forEach((entry,index)=>{
+  const panel=element('section');panel.className='panel';panel.append(element('h2',reveal.checked?entry.engine:'Engine '+String.fromCharCode(65+index)));
+  const clips=entry.report.records.filter(x=>x.pairId===pair.value&&x.textId===passage.value&&x.status==='success');
+  // Stable, concealed ordering makes repeated listening possible without labels implying the expected result.
+  clips.sort((a,b)=>a.sha256.localeCompare(b.sha256));
+  clips.forEach((clip,i)=>panel.append(player(entry.engine+'/'+clip.audio,reveal.checked?Math.round((1-clip.weightB)*100)+'% A / '+Math.round(clip.weightB*100)+'% B':'Sample '+(i+1),clip.rms)));
+  if(!clips.length)panel.append(element('p','No completed renders for this selection.'));
+  panel.append(element('h3','Pair Review — All Passages'));
+  const fields=element('div');fields.className='review';
+  for(const [key,label] of Object.entries({intelligible:'Clear Words',coherent:'One Coherent Voice',stable:'Stable Across Passages',ratioMeaningful:'Meaningful Ratio Changes',accepted:'Useful Result'})){
+   const field=element('label',label),select=element('select');select.add(new Option('Not Reviewed',''));select.add(new Option('Yes','true'));select.add(new Option('No','false'));
+   const current=entry.review.pairs[pair.value][key];select.value=current===null?'':String(current);select.onchange=()=>{entry.review.pairs[pair.value][key]=select.value===''?null:select.value==='true'};field.append(select);fields.append(field)
+  }
+  panel.append(fields);const button=element('button','Download Feedback');button.type='button';button.style.marginTop='16px';button.onclick=()=>download(entry);panel.append(button);engineArea.append(panel)
+ });
+}
+pair.onchange=passage.onchange=reveal.onchange=match.onchange=render;render();
+</script>
+</html>

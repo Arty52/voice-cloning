@@ -1,0 +1,40 @@
+{
+  "hardware": "Apple M2 Max, 96 GB unified memory",
+  "qwen": {
+    "schemaVersion": 1,
+    "engine": "qwen-mlx",
+    "passed": true,
+    "reasons": [],
+    "expectedCases": 45,
+    "renderedCases": 45,
+    "sourcePairs": 3,
+    "passages": 3,
+    "acceptedPairs": 2,
+    "invalidRenders": 0,
+    "transcribedCases": 45,
+    "warmMedianSeconds": 3.690753687500546,
+    "warmP95Seconds": 4.506550416001119,
+    "warmP95RealTimeFactor": 0.44063404401034256,
+    "processPeakRssBytes": 4991303680
+  },
+  "openvoice": {
+    "schemaVersion": 1,
+    "engine": "openvoice-v2",
+    "passed": false,
+    "reasons": [
+      "Source identities and sample suitability need human review.",
+      "Listening feedback is missing or belongs to a different run."
+    ],
+    "expectedCases": 45,
+    "renderedCases": 45,
+    "sourcePairs": 3,
+    "passages": 3,
+    "acceptedPairs": 0,
+    "invalidRenders": 0,
+    "transcribedCases": 45,
+    "warmMedianSeconds": 1.9752738125025644,
+    "warmP95Seconds": 2.276667666999856,
+    "warmP95RealTimeFactor": 0.253181815898931,
+    "processPeakRssBytes": 2632466432
+  }
+}
