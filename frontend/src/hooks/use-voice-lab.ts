@@ -34,6 +34,17 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     acoustics: bypass ? DEFAULT_ACOUSTICS : draft.acoustics,
   } : null
 
+  useEffect(() => {
+    if (!active || draft.sourceVoiceId || !source) return
+    let disposed = false
+    queueMicrotask(() => {
+      if (disposed) return
+      setDraft(current => current.sourceVoiceId ? current : { ...current, sourceVoiceId: source.id,
+        engine: current.mode === "shape" ? source.voiceDefinition?.engine ?? current.engine : current.engine,
+        acoustics: current.mode === "shape" ? source.voiceDefinition?.acoustics ?? current.acoustics : current.acoustics })
+    })
+    return () => { disposed = true }
+  }, [active, draft.sourceVoiceId, source])
   useEffect(() => { storeVoiceLabDraft(draft) }, [draft])
   useEffect(() => {
     const previous = lastKey.current

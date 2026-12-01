@@ -98,6 +98,31 @@ it("rejects malformed drafts and restores safe defaults", () => {
   expect(readVoiceLabDraft()).toEqual(EMPTY_LAB_DRAFT)
 })
 
+it("adopts the selected recipe's acoustics when its library entry loads", async () => {
+  const acoustics = { ...DEFAULT_ACOUSTICS, pitchSemitones: 2, pace: .9 }
+  const recipe = { ...voice, id: "recipe", voiceDefinition: { engine: "qwen-mlx", acoustics } } as VoiceAsset
+  const { result, rerender } = renderHook(({ voices }: { voices: VoiceAsset[] }) => useVoiceLab({
+    ...options, voices, selectedVoiceId: recipe.id,
+  }), { initialProps: { voices: [] as VoiceAsset[] } })
+  expect(result.current.canRender).toBe(false)
+  rerender({ voices: [voice, recipe] })
+  await waitFor(() => expect(result.current.draft.sourceVoiceId).toBe(recipe.id))
+  expect(result.current.draft.acoustics).toEqual(acoustics)
+  await act(() => result.current.render())
+  act(() => result.current.setName("Recipe Copy"))
+  await act(() => result.current.save())
+  expect(voiceLabApi.save).toHaveBeenCalledWith(job.id, expect.objectContaining({ acoustics }), "private-key")
+})
+
+it("preserves explicit draft adjustments when restoring a recipe source", async () => {
+  const recipe = { ...voice, voiceDefinition: { engine: "qwen-mlx", acoustics: { ...DEFAULT_ACOUSTICS, pitchSemitones: 2 } } } as VoiceAsset
+  const acoustics = { ...DEFAULT_ACOUSTICS, brightnessDb: 3 }
+  localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, sourceVoiceId: recipe.id, acoustics }))
+  const { result } = renderHook(() => useVoiceLab({ ...options, voices: [recipe] }))
+  await waitFor(() => expect(result.current.canRender).toBe(true))
+  expect(result.current.draft.acoustics).toEqual(acoustics)
+})
+
 it("invalidates account-bound previews when the provider key changes", async () => {
   localStorage.setItem(VOICE_LAB_DRAFT_KEY, JSON.stringify({ ...EMPTY_LAB_DRAFT, jobId: job.id }))
   const { result, rerender } = renderHook(({ key }) => useVoiceLab({ ...options, providerKey: key }), { initialProps: { key: "first-key" } })
