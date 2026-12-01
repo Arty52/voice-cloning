@@ -118,6 +118,8 @@ class Settings:
     sample_processing_hf_token: str = ""
     transcription_worker_url: str = ""
     transcription_worker_token_path: str = ""
+    voice_lab_worker_url: str = ""
+    voice_lab_worker_token_path: str = ""
     sample_processing_whisper_model: str = "medium"
     sample_processing_whisper_device: str = "cpu"
     sample_processing_whisper_compute_type: str = "int8"
@@ -199,6 +201,8 @@ class Settings:
             ),
             transcription_worker_url=os.getenv("TRANSCRIPTION_WORKER_URL", "").strip(),
             transcription_worker_token_path=os.getenv("TRANSCRIPTION_WORKER_TOKEN_PATH", "").strip(),
+            voice_lab_worker_url=os.getenv("VOICE_LAB_WORKER_URL", "").strip(),
+            voice_lab_worker_token_path=os.getenv("VOICE_LAB_WORKER_TOKEN_PATH", "").strip(),
             sample_processing_whisper_model=os.getenv("SAMPLE_PROCESSING_WHISPER_MODEL", "medium").strip()
             or "medium",
             sample_processing_whisper_device=os.getenv("SAMPLE_PROCESSING_WHISPER_DEVICE", "cpu").strip()
