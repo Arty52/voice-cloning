@@ -61,6 +61,13 @@ const multiVoiceItem: GeneratedResult = {
 }
 
 describe("GeneratedAudioItem", () => {
+  it.each(["audio/wav", "audio/wave", "audio/x-wav; codecs=pcm"])("downloads %s recordings with a WAV extension", async contentType => {
+    const user = userEvent.setup()
+    render(<TooltipProvider><GeneratedAudioItem item={{ ...multiVoiceItem, contentType }} onDelete={vi.fn()} /></TooltipProvider>)
+    await user.click(screen.getByRole("button", { name: /open generated audio actions/i }))
+    expect(screen.getByRole("menuitem", { name: "Download" })).toHaveAttribute("download", "voice-clone-narrator-generated-1.wav")
+  })
+
   it("shows multi-voice archive metadata while preserving playback actions", async () => {
     const user = userEvent.setup()
     render(

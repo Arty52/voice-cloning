@@ -224,3 +224,41 @@ def test_speech_audio_processor_kills_process_on_cancellation(tmp_path: Path) ->
     asyncio.run(run_and_cancel())
 
     assert not output.exists()
+
+
+def test_normalizes_wav_and_mp3_before_dialogue_assembly(tmp_path):
+    log = tmp_path / 'calls.json'
+    ffmpeg = write_fake_ffmpeg(tmp_path / 'ffmpeg', args_log_path=log)
+    processor = SpeechAudioProcessor(make_settings(tmp_path, ffmpeg_command=ffmpeg))
+    local, remote = tmp_path / 'local.mp3', tmp_path / 'remote.mp3'
+    local.write_bytes(b'RIFFlocal-wav')
+    remote.write_bytes(b'provider-mp3')
+    output = tmp_path / 'result.mp3'
+    asyncio.run(processor.concatenate((local, remote), output, segment_gap_ms=0))
+    calls = json.loads(log.read_text())
+    assert len(calls) == 3
+    assert calls[0][calls[0].index('-i') + 1] == str(local)
+    assert calls[1][calls[1].index('-i') + 1] == str(remote)
+    assert all('pcm_s16le' in call for call in calls[:2])
+    assert not list(tmp_path.glob('assembly-*.wav'))
+
+
+def test_wav_detection_only_reads_header(tmp_path, monkeypatch):
+    from voice_cloning.services.speech_audio import _is_wav
+    path = tmp_path / "audio.wav"
+    path.write_bytes(b"RIFF" + b"audio" * 1000)
+    monkeypatch.setattr(Path, "read_bytes", lambda _: pytest.fail("Must not load entire segment"))
+    assert _is_wav(path)
+
+
+def test_normalization_failure_removes_partial_outputs(tmp_path, monkeypatch):
+    from voice_cloning.services import speech_audio
+    local = tmp_path / "local.wav"
+    local.write_bytes(b"RIFFaudio")
+    async def fail(args, *_):
+        Path(args[-1]).write_bytes(b"partial")
+        raise SpeechAudioProcessorError("Conversion failed", 502)
+    monkeypatch.setattr(speech_audio, "_run_external_command", fail)
+    with pytest.raises(SpeechAudioProcessorError):
+        asyncio.run(SpeechAudioProcessor(make_settings(tmp_path, ffmpeg_command="ffmpeg")).concatenate((local,), tmp_path / "result.mp3", segment_gap_ms=0))
+    assert not list(tmp_path.glob("assembly-*.wav"))

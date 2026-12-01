@@ -1,3 +1,4 @@
+import { isLocalVoice } from "@/lib/voice-definition"
 import { useSubtitleImport } from "@/hooks/use-subtitle-import"
 import { copySubtitleTiming } from "@/lib/subtitle-timing"
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -251,11 +252,19 @@ export function useVoiceStudioController() {
     ? { characterCount, credits: modelMultiplier === null ? characterCount : Math.ceil(characterCount * modelMultiplier) } : undefined
   const hasModelRate = modelMultiplier !== null
   const isWithinSpeechTextLimit = characterCount <= MAX_SPEECH_TEXT_LENGTH
+  const generationSegments = isDialogueMode ? dialogue.segmentBuild.segments : hasVoiceAssignments ? assignmentSegments.segments : null
+  const allGenerationVoicesLocal = generationSegments
+    ? generationSegments.length > 0 && generationSegments.every(segment => isLocalVoice(voiceLibrary.voices.find(voice => voice.id === segment.voiceId)))
+    : isLocalVoice(voiceLibrary.selectedVoice)
+  const canUseGenerationEngine = providerKeys.canUseProvider || allGenerationVoicesLocal
+  function settingsForVoice(voiceId: string, settings: VoiceTuningValues | null | undefined) {
+    return isLocalVoice(voiceLibrary.voices.find(voice => voice.id === voiceId)) ? {} : settings
+  }
   const canGenerate =
     characterCount > 0 &&
     isWithinSpeechTextLimit &&
     voiceLibrary.selectedVoice !== null &&
-    providerKeys.canUseProvider &&
+    canUseGenerationEngine &&
     isSelectedUserTuningPresetAvailable &&
     !hasDraftProviderMismatch &&
     !isSpeechGenerating &&
@@ -502,7 +511,7 @@ export function useVoiceStudioController() {
       naturalHandoffs: naturalHandoffsEnabled,
       providerKey: providerKeys.activeProviderKey,
       segments: dialogue.segmentBuild.segments.filter(s => selected.has(s.clientSegmentId!)).map(s => ({
-        segmentId: s.clientSegmentId!, text: s.text, voiceId: s.voiceId, voiceSettings: voiceSettings ?? s.voiceSettings ?? tuning,
+        segmentId: s.clientSegmentId!, text: s.text, voiceId: s.voiceId, voiceSettings: settingsForVoice(s.voiceId, voiceSettings ?? s.voiceSettings ?? tuning) ?? {},
       })),
       segmentGapMs: dialogueRevision.spacingChanged ? (naturalHandoffsEnabled ? null : 0) : undefined,
       scriptSnapshot: revisionScriptSnapshot(dialogueBaseline.scriptSnapshot, draft, ids),
@@ -530,7 +539,7 @@ export function useVoiceStudioController() {
       const generatedResult = await multiVoiceSpeech.generateSpeech({
         dialogueId: dialogue.identity,
         backendDefaultModelId: metadata.backendDefaultModelId,
-        canUseProvider: providerKeys.canUseProvider,
+        canUseProvider: canUseGenerationEngine,
         defaultVoice: voiceLibrary.selectedVoice,
         models: metadata.models,
         provider: providerKeys.activeProvider,
@@ -544,7 +553,7 @@ export function useVoiceStudioController() {
           text: dialogue.segmentBuild.text,
         }),
         segmentGapMs: naturalHandoffsEnabled ? undefined : 0,
-        segments: dialogue.segmentBuild.segments,
+        segments: dialogue.segmentBuild.segments.map(segment => ({ ...segment, voiceSettings: settingsForVoice(segment.voiceId, segment.voiceSettings) })),
         selectedModelId: metadata.selectedModelId,
         selectedTuningPresetId,
         selectedUserTuningPreset,
@@ -562,7 +571,7 @@ export function useVoiceStudioController() {
       setLatestGenerationMode("assignments")
       const generatedResult = await multiVoiceSpeech.generateSpeech({
         backendDefaultModelId: metadata.backendDefaultModelId,
-        canUseProvider: providerKeys.canUseProvider,
+        canUseProvider: canUseGenerationEngine,
         defaultVoice: voiceLibrary.selectedVoice,
         models: metadata.models,
         provider: providerKeys.activeProvider,
@@ -575,7 +584,7 @@ export function useVoiceStudioController() {
           text,
         }),
         segmentGapMs: naturalHandoffsEnabled ? undefined : 0,
-        segments: assignmentSegments.segments,
+        segments: assignmentSegments.segments.map(segment => ({ ...segment, voiceSettings: settingsForVoice(segment.voiceId, segment.voiceSettings) })),
         selectedModelId: metadata.selectedModelId,
         selectedTuningPresetId,
         selectedUserTuningPreset,
@@ -692,7 +701,7 @@ export function useVoiceStudioController() {
       segmentId,
       storageLimitBytes: generatedAudio.storageLimitBytes,
       voiceId,
-      voiceSettings,
+      voiceSettings: settingsForVoice(voiceId ?? multiVoiceSpeech.job?.segments.find(segment => segment.id === segmentId)?.voiceId ?? "", voiceSettings),
     })
     if (generatedResult) {
       setLatestGeneratedAudioId(generatedResult.id)
@@ -705,7 +714,7 @@ export function useVoiceStudioController() {
       providerKey: providerKeys.activeProviderKey,
       storageLimitBytes: generatedAudio.storageLimitBytes,
       voiceId,
-      voiceSettings,
+      voiceSettings: settingsForVoice(voiceId, voiceSettings) ?? {},
     })
     if (generatedResult) {
       setLatestGeneratedAudioId(generatedResult.id)

@@ -62,14 +62,16 @@ describe("generated audio archive API", () => {
     } satisfies Partial<GeneratedAudioArchiveUnavailableError>)
   })
 
-  it("uses explicit content type for multipart archive uploads", async () => {
+  it.each(["qwen-mlx", "elevenlabs"])("preserves content type and the %s provider in multipart uploads", async providerId => {
     let uploadedFile: unknown = null
+    let uploadedProvider: unknown = null
     let uploadedScriptSnapshot: unknown = null
     vi.stubGlobal(
       "fetch",
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
         const formData = init?.body as FormData
         uploadedFile = formData.get("audioFile") as File
+        uploadedProvider = formData.get("providerId")
         uploadedScriptSnapshot = formData.get("scriptSnapshot")
         return okJson({
           alreadyExisted: false,
@@ -94,6 +96,7 @@ describe("generated audio archive API", () => {
         contentType: "audio/wav",
         id: "audio-one",
         modelId: "eleven_multilingual_v2",
+        providerId,
         requestId: null,
         scriptSnapshot: {
           version: 1,
@@ -115,6 +118,7 @@ describe("generated audio archive API", () => {
       throw new Error("Expected generated audio upload file.")
     }
     expect(uploadedFile.type).toBe("audio/wav")
+    expect(uploadedProvider).toBe(providerId)
     expect(uploadedFile.name).toBe("audio-one.wav")
     expect(JSON.parse(String(uploadedScriptSnapshot))).toMatchObject({
       version: 1,

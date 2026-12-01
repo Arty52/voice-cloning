@@ -77,11 +77,15 @@ def create_app(
         media_source_service=resolved_sample_processing_media_sources,
         job_session_factory=database_session_factory,
     )
+    resolved_voice_lab = voice_lab_service or VoiceLabService(RecipeRenderer(
+        resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings)))
+
     resolved_speech_jobs = speech_job_service or SpeechJobService(
         resolved_settings,
         resolved_cache,
         resolved_library,
         job_session_factory=database_session_factory,
+        recipe_renderer=resolved_voice_lab.renderer,
     )
     resolved_generated_audio_archive = generated_audio_archive_service or _create_generated_audio_archive_service(
         resolved_settings,
@@ -97,9 +101,6 @@ def create_app(
         database_session_factory,
         resolved_provider_registry,
     )
-
-    resolved_voice_lab = voice_lab_service or VoiceLabService(RecipeRenderer(
-        resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings)))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -122,6 +123,8 @@ def create_app(
             "X-Request-Id",
             "X-Voice-Cache",
             "X-Voice-Id",
+            "X-Provider-Id",
+            "X-Voice-Definition",
         ],
     )
 
@@ -132,7 +135,7 @@ def create_app(
     app.include_router(create_sample_processing_router(resolved_sample_processing))
     app.include_router(create_metadata_router(resolved_settings, resolved_provider_registry))
     app.include_router(create_speech_jobs_router(resolved_provider_registry, resolved_speech_jobs))
-    app.include_router(create_speech_router(resolved_settings, resolved_provider_registry, resolved_cache, resolved_library))
+    app.include_router(create_speech_router(resolved_settings, resolved_provider_registry, resolved_cache, resolved_library, resolved_voice_lab.renderer))
     app.include_router(create_generated_audio_router(resolved_generated_audio_archive, resolved_generated_audio_export))
     app.include_router(create_settings_router(resolved_app_settings))
     app.include_router(create_voice_tuning_presets_router(resolved_user_tuning_presets))

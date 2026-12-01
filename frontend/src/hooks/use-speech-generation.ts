@@ -1,3 +1,4 @@
+import { isLocalVoice } from "@/lib/voice-definition"
 import { useEffect, useRef, useState } from "react"
 
 import {
@@ -91,7 +92,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
       setError(selectedVoice ? "Enter text first." : "Select a voice first.")
       return null
     }
-    if (!canUseProvider) {
+    if (!canUseProvider && !isLocalVoice(selectedVoice)) {
       setStatus("error")
       setError("Add a provider API key before generating speech.")
       return null
@@ -111,7 +112,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
         providerKey,
         signal: abortController.signal,
         text,
-        tuning,
+        tuning: isLocalVoice(selectedVoice) ? {} : tuning,
         voiceId: selectedVoice.id,
       })
       if (response.status === "canceled") {
@@ -132,9 +133,16 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
         createdAt,
         generationElapsedMs,
         modelId: response.modelId || submittedModelId || backendDefaultModelId || BACKEND_DEFAULT_MODEL_LABEL,
+        providerId: response.providerId || response.voiceDefinition?.engine || providerId || provider?.id || undefined,
         requestId: response.requestId,
         scriptSnapshot,
-        tuningMetadata: buildGeneratedAudioTuningMetadata({
+        tuningMetadata: response.voiceDefinition ? {
+          ...(buildGeneratedAudioTuningMetadata({ provider, selectedPresetId: selectedTuningPresetId, tuning, userPreset: selectedUserTuningPreset }) ?? { adjustedSettings: [], mode: "custom" as const, presetId: null, presetLabel: null }),
+          providerId: response.providerId || response.voiceDefinition.engine,
+          providerLabel: response.voiceDefinition.engine === "qwen-mlx" ? "Local Qwen" : "ElevenLabs",
+          ...(isLocalVoice(selectedVoice) ? { adjustedSettings: [], mode: "custom" as const, presetId: null, presetLabel: null, userPreset: null } : {}),
+          voiceDefinition: response.voiceDefinition,
+        } : buildGeneratedAudioTuningMetadata({
           provider,
           selectedPresetId: selectedTuningPresetId,
           tuning,

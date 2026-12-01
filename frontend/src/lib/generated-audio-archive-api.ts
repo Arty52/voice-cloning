@@ -87,6 +87,7 @@ export async function saveGeneratedAudioArchive(
   appendOptional(formData, "appVoiceId", input.appVoiceId)
   appendOptional(formData, "voiceName", input.voiceName)
   appendOptional(formData, "modelId", input.modelId)
+  appendOptional(formData, "providerId", input.providerId || input.tuningMetadata?.providerId)
   appendOptional(formData, "characterCount", input.characterCount)
   appendOptional(formData, "requestId", input.requestId)
   appendOptional(formData, "generationElapsedMs", input.generationElapsedMs)

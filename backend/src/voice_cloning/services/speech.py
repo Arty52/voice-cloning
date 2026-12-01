@@ -9,6 +9,9 @@ from ..models import CachedVoice, VoiceSample
 from ..providers import ProviderError, ProviderKeyContext, VoiceProvider
 from ..voice_library import VoiceLibrary
 from .cancellation import await_or_cancel_on_disconnect
+from .recipe_rendering import RecipeRenderer
+from ..voice_lab_client import VoiceLabError
+from ..voice_recipes import VoiceDefinition
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,9 @@ class SpeechGeneration:
     model_id: str
     character_count: int | None
     request_id: str | None
+    content_type: str = "audio/mpeg"
+    provider_id: str | None = None
+    voice_definition: VoiceDefinition | None = None
 
 
 class SpeechServiceError(Exception):
@@ -42,6 +48,7 @@ async def generate_speech(
     voice_library: VoiceLibrary,
     is_disconnected: Callable[[], Awaitable[bool]],
     provider_key: str | None = None,
+    recipe_renderer: RecipeRenderer | None = None,
 ) -> SpeechGeneration:
     normalized_text = text.strip()
     if not normalized_text:
@@ -52,6 +59,23 @@ async def generate_speech(
     app_voice_id = (voice_id or voice_library.default_voice_id()).strip()
     if not app_voice_id:
         raise SpeechServiceError("Add or select a voice before generating speech.", 422)
+
+    asset = voice_library.get_asset(app_voice_id)
+    if asset.voice_definition:
+        if recipe_renderer is None:
+            raise SpeechServiceError("Voice Lab generation is not configured.", 503)
+        try:
+            rendered = await await_or_cancel_on_disconnect(is_disconnected, lambda: recipe_renderer.render(
+                asset.voice_definition, normalized_text, provider_key, voice_settings))
+        except (VoiceLabError, ProviderError, RuntimeError) as exc:
+            raise SpeechServiceError(str(exc), getattr(exc, "status_code", 503)) from exc
+        return SpeechGeneration(
+            audio=rendered.audio,
+            sample=VoiceSample(b"", asset.file_path, asset.content_type, asset.sha256),
+            cached_voice=CachedVoice(rendered.provider_voice_id or asset.id, asset.name, asset.created_at, False),
+            cache_state="recipe", app_voice_id=asset.id, model_id=rendered.model_id,
+            character_count=rendered.character_count, request_id=rendered.request_id,
+            content_type=rendered.content_type, provider_id=rendered.engine, voice_definition=asset.voice_definition)
 
     try:
         key_context = provider.resolve_key(provider_key)
@@ -101,6 +125,7 @@ async def generate_speech(
         model_id=selected_model_id,
         character_count=speech.character_count,
         request_id=speech.request_id,
+        provider_id=provider.id,
     )
 
 

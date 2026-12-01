@@ -163,3 +163,27 @@ describe("useSpeechGeneration", () => {
     )
   })
 })
+
+it("generates local recipes without provider credentials and archives the exact definition", async () => {
+  const definition = { schemaVersion: 1 as const, kind: "blend" as const, engine: "qwen-mlx" as const,
+    modelId: "pinned-qwen", modelRevision: "revision", sources: [{ voiceId: "a", sha256: "hash" }], weightB: .5,
+    acoustics: { pitchSemitones: 2, formantSemitones: 0, brightnessDb: 0, pace: 1 }, dspRevision: "signalsmith-1.3.2-v1",
+    providerBinding: null, remixPrompt: null }
+  const fetchMock = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(async () => new Response(new Blob(["wav"], { type: "audio/wav" }), {
+    headers: { "X-Provider-Id": "qwen-mlx", "X-Voice-Definition": JSON.stringify(definition), "X-Model-Id": "pinned-qwen" },
+  }))
+  vi.stubGlobal("fetch", fetchMock)
+  const persistGeneratedAudio = vi.fn(async () => generatedResult)
+  const { result, unmount } = renderHook(() => useSpeechGeneration({ persistGeneratedAudio }))
+  await act(() => result.current.generateSpeech({ backendDefaultModelId: null, canUseProvider: false, models: [],
+    provider: null, providerId: null, providerKey: null, selectedModelId: "", selectedTuningPresetId: "custom",
+    selectedVoice: { ...voice, voiceDefinition: definition }, storageLimitBytes: 100, text: "Local speech", tuning: { stability: .8 } }))
+  expect(result.current.status).toBe("success")
+  expect(persistGeneratedAudio).toHaveBeenCalledWith(expect.objectContaining({ providerId: "qwen-mlx", tuningMetadata: expect.objectContaining({
+    providerId: "qwen-mlx", voiceDefinition: definition, adjustedSettings: [],
+  }) }), 100)
+  const body = fetchMock.mock.calls[0][1]?.body as FormData
+  expect(body.get("voiceSettings")).toBe("{}")
+  unmount()
+  vi.unstubAllGlobals()
+})

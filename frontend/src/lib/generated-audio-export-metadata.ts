@@ -119,7 +119,7 @@ function compactUtcTimestamp(value: Date) {
   return `${year}${month}${day}T${hour}${minute}${second}Z`
 }
 
-function extensionForContentType(contentType: string) {
+export function extensionForContentType(contentType: string) {
   const normalized = contentType.split(";", 1)[0].trim().toLowerCase()
   if (normalized === "audio/wav" || normalized === "audio/wave" || normalized === "audio/x-wav") {
     return ".wav"

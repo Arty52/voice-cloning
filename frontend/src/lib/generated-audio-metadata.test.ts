@@ -609,3 +609,9 @@ function speechJobSegment(overrides: Partial<SpeechJob["segments"][number]>): Sp
 function formatNumberLabel(value: number) {
   return NUMBER_FORMATTER.format(value)
 }
+
+
+it("preserves provider provenance without a voice recipe", () => {
+  const job = { segments: [{ id: "remote", text: "Hello", voiceId: "voice", voiceName: "Voice", providerId: "elevenlabs", modelId: "model", voiceDefinition: null, voiceSettings: null }] } as unknown as SpeechJob
+  expect(buildGeneratedAudioMultiVoiceMetadata(job, null).segments[0]).toMatchObject({ providerId: "elevenlabs", modelId: "model" })
+})

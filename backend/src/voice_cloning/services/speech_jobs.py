@@ -18,6 +18,7 @@ from ..providers import VoiceProvider
 from ..samples import sample_hash
 from ..voice_library import VoiceLibrary
 from .cancellation import cancel_and_drain_task
+from .recipe_rendering import RecipeRenderer
 from .speech import SpeechServiceError, generate_speech
 from .speech_timing import validate_cue_windows
 from .speech_revisions import SpeechSegmentReplacement, revision_segments
@@ -47,7 +48,9 @@ class SpeechJobService:
         voice_library: VoiceLibrary,
         audio_processor: SpeechAudioProcessor | None = None,
         job_session_factory: SessionFactory | None = None,
+        recipe_renderer: RecipeRenderer | None = None,
     ) -> None:
+        self.recipe_renderer = recipe_renderer
         self.settings = settings
         self.voice_cache = voice_cache
         self.voice_library = voice_library
@@ -439,6 +442,7 @@ class SpeechJobService:
             voice_cache=self.voice_cache,
             voice_library=self.voice_library,
             is_disconnected=_never_disconnected,
+            recipe_renderer=self.recipe_renderer,
         )
         segment_path = self._segment_path(job_id, segment.id)
         segment_path.write_bytes(speech.audio)
@@ -452,6 +456,8 @@ class SpeechJobService:
                 request_id=speech.request_id,
                 cache_state=speech.cache_state,
                 result_sha256=sample_hash(speech.audio),
+                provider_id=speech.provider_id, model_id=speech.model_id, content_type=speech.content_type,
+                voice_definition=speech.voice_definition.payload() if speech.voice_definition else None,
                 error=None,
             ),
         )
@@ -513,6 +519,10 @@ class SpeechJobService:
             segment_id = _segment_id(segment.client_segment_id, seen_ids)
             seen_ids.add(segment_id)
             segment_voice_settings = segment.voice_settings if segment.voice_settings is not None else voice_settings
+            if asset.voice_definition and asset.voice_definition.engine == "qwen-mlx":
+                if segment.voice_settings:
+                    raise SpeechJobServiceError("Provider tuning does not apply to local Qwen voices.", 422)
+                segment_voice_settings = None
             resolved_segments.append(
                 SpeechJobSegment(
                     id=segment_id,
