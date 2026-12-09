@@ -75,3 +75,15 @@ def test_provider_preview_routes_require_original_key_and_hide_private_fields(cl
     audio_url = job["candidates"][0]["audioUrl"]
     assert c.get(audio_url, headers={"X-Voice-Provider-Key": "other"}).status_code == 409
     assert c.get(audio_url, headers=headers).content == b"remix"
+
+
+def test_save_reports_cloud_failure_separately(client):
+    from voice_cloning.providers import ProviderError
+    c, service, _, _, _ = client
+    async def blocked(*args, **kwargs):
+        raise ProviderError("Complete verification", 409, code="voice_verification_required")
+    service.save = blocked
+    response = c.post("/api/voice-lab/previews/preview/save", json={
+        "name": "Voice", "candidateId": "c" * 32, "expectedFingerprint": "f" * 64})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Complete verification", "errorCode": "voice_verification_required"}

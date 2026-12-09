@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 
 from fastapi import APIRouter, Header, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from ...providers import ProviderError, VOICE_PROVIDER_KEY_HEADER
 from ...services.voice_lab import VoiceLabService
@@ -47,7 +47,10 @@ def create_voice_lab_router(service: VoiceLabService):
     @router.post("/previews/{job_id}/save", status_code=201)
     async def save(job_id: str, request: SaveRecipeRequest, provider_key: str | None = Header(None, alias=VOICE_PROVIDER_KEY_HEADER)):
         with service_errors():
-            return {"voice": voice_asset_payload(await service.save(job_id, request, provider_key))}
+            try:
+                return {"voice": voice_asset_payload(await service.save(job_id, request, provider_key))}
+            except ProviderError as exc:
+                return JSONResponse(status_code=exc.status_code, content={"detail": str(exc), "errorCode": exc.code})
 
     @router.delete("/previews/{job_id}")
     async def delete(job_id: str, provider_key: str | None = Header(None, alias=VOICE_PROVIDER_KEY_HEADER)):
