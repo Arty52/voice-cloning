@@ -55,3 +55,23 @@ def test_subscription_preserves_unknown_limits():
     assert payload["voiceSlotsUsed"] == payload["voiceLimit"] == 10
     assert payload["voiceAddEditCounter"] == 60
     assert payload["maxVoiceAddEdits"] == 65
+
+
+@pytest.mark.parametrize("user_available", [True, False])
+def test_subscription_reads_operation_maximum_from_user(monkeypatch, user_available):
+    from voice_cloning.elevenlabs_client import ElevenLabsProvider
+    calls = []
+    def handle(request):
+        calls.append(request.url.path)
+        assert request.headers["xi-api-key"] == "test-key"
+        if request.url.path.endswith("/subscription"):
+            return httpx.Response(200, json={"voice_slots_used": 10, "voice_limit": 10, "voice_add_edit_counter": 60})
+        return httpx.Response(200, json={"subscription": {"max_voice_add_edits": 65}, "email": "private@example.test"}) if user_available else httpx.Response(403)
+    settings = SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1", elevenlabs_api_key="test-key")
+    management = ElevenLabsManagement(settings, transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(ElevenLabsProvider, "management", property(lambda _: management))
+    summary = asyncio.run(ElevenLabsProvider(settings).get_subscription())
+    assert summary.voice_slots_used == 10 and summary.voice_add_edit_counter == 60
+    assert summary.max_voice_add_edits == (65 if user_available else None)
+    assert calls == ["/v1/user/subscription", "/v1/user"]
+    assert "private@" not in str(summary)
