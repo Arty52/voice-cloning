@@ -57,6 +57,7 @@ class SqlAlchemyVoiceRepository:
         record.source_file_path = asset.source_file_path
         record.source_content_type = asset.source_content_type
         record.source_sha256 = asset.source_sha256
+        record.cloud_retention = asset.cloud_retention
         record.voice_preset_id = asset.voice_preset_id
         record.voice_settings_by_provider = dict(asset.voice_settings_by_provider)
         record.voice_definition = definition
@@ -129,6 +130,7 @@ class SqlAlchemyVoiceRepository:
             source_file_path=record.source_file_path,
             source_content_type=record.source_content_type,
             source_sha256=record.source_sha256,
+            cloud_retention=record.cloud_retention,
             voice_preset_id=_voice_preset_id(record.voice_preset_id),
             voice_settings_by_provider=_voice_settings_by_provider(record.voice_settings_by_provider),
             processing_steps=tuple(_processing_step_from_record(step) for step in steps),

@@ -10,6 +10,7 @@ class DefaultVoiceRequest(BaseModel):
 
 
 class VoiceUpdateRequest(BaseModel):
+    cloudRetention: Literal["normal", "prefer", "never"] | None = None
     name: str | None = None
     providerId: str | None = None
     voicePresetId: str | None = None
