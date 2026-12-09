@@ -45,4 +45,3 @@ def test_atomic_write_failure_keeps_previous_state(tmp_path, monkeypatch):
     assert store.path.read_bytes() == original
     assert not list(tmp_path.glob("*.tmp"))
     store.close()
-
