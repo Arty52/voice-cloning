@@ -83,7 +83,7 @@ class CloudVoiceStore:
                 self.state = RegistryState.model_validate_json(self.path.read_text())
             self._lock = lock
             self.save()
-        except (OSError, ValidationError, ValueError) as exc:
+        except (OSError, ValidationError, ValueError, RegistryError) as exc:
             lock.close()
             self._lock = None
             raise RegistryError("Cloud voice state is unavailable or another coordinator is running. Rotation is paused.") from exc
