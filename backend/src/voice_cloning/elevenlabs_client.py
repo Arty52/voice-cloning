@@ -5,6 +5,7 @@ from typing import Any, Mapping
 import httpx
 
 from .config import Settings
+from .elevenlabs_management import ElevenLabsManagement, provider_failure
 from .models import ModelSummary, SpeechResult, SubscriptionSummary, VoiceClone, VoiceSample, VoiceSettings
 from .providers import (
     DEFAULT_PROVIDER_ID,
@@ -46,6 +47,10 @@ class ElevenLabsProvider:
 
     def resolve_key(self, api_key_override: str | None) -> ProviderKeyContext:
         return resolve_elevenlabs_key(self.settings, api_key_override)
+
+    @property
+    def management(self):
+        return ElevenLabsManagement(self.settings)
 
     @property
     def remix(self):
