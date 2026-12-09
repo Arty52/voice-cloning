@@ -27,6 +27,8 @@ def provider_failure(response: httpx.Response) -> ProviderError:
     code, message, http_status = categories.get(status, ("provider_error", "ElevenLabs could not complete the request.", 502))
     if code == "provider_error" and response.status_code in {401, 403}:
         code, message, http_status = "provider_permission", "The ElevenLabs key lacks access to this operation.", 403
+    elif code == "provider_error" and 400 <= response.status_code < 500 and response.status_code not in {408, 429}:
+        code, message, http_status = "provider_request_rejected", "ElevenLabs rejected the request. Check the voice sample or request settings.", response.status_code
     elif code == "provider_error" and response.status_code == 429:
         code, message, http_status = "provider_rate_limit", "ElevenLabs rate limit reached. Retry later.", 429
     return ProviderError(message, http_status, code=code)
