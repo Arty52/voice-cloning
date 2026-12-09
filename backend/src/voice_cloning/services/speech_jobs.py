@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,13 +15,14 @@ from ..config import Settings
 from ..models import SpeechJob, SpeechJobSegment, SpeechSegmentAssignmentKind
 from ..persistence.database import SessionFactory, unit_of_work
 from ..persistence.jobs import SqlAlchemySpeechGenerationJobRepository
-from ..providers import VoiceProvider
+from ..providers import VoiceProvider, ProviderError
 from ..samples import sample_hash
 from ..voice_library import VoiceLibrary
 from .cancellation import cancel_and_drain_task
 from .recipe_rendering import RecipeRenderer
 from .speech import SpeechServiceError, generate_speech
 from .speech_timing import validate_cue_windows
+from .speech_schedule import grouped_segments, source_fingerprint
 from .speech_revisions import SpeechSegmentReplacement, revision_segments
 from .speech_audio import (
     SPEECH_RESULT_FILENAME,
@@ -98,6 +100,8 @@ class SpeechJobService:
             model_id=selected_model_id,
             voice_settings=dict(voice_settings) if voice_settings is not None else None,
             segments=resolved_segments,
+            source_fingerprints={segment.voice_id: source_fingerprint(self.voice_library, segment.voice_id) for segment in resolved_segments},
+            usage_run_id=job_id,
             created_at=now,
             updated_at=now,
         )
@@ -165,7 +169,9 @@ class SpeechJobService:
         job = replace(
             base, id=job_id, segments=segments, text="".join(segment.text for segment in segments),
             segment_gap_ms=gap, status="pending", result_sha256=None, active_segment_id=None,
-            error=None, created_at=now, updated_at=now,
+            error=None, error_code=None, error_voice_id=None, phase=None, usage_run_id=job_id,
+            source_fingerprints={**base.source_fingerprints, **{segment.voice_id: source_fingerprint(self.voice_library, segment.voice_id) for segment in segments if segment.status != "success"}},
+            created_at=now, updated_at=now,
         )
         job_dir = self._job_dir(job_id)
         job_dir_created = False
@@ -240,7 +246,7 @@ class SpeechJobService:
             error=None,
         )
         self._replace_segment(job_id, updated_segment)
-        self._update_job(job_id, status="pending", active_segment_id=None, error=None)
+        self._update_job(job_id, status="pending", active_segment_id=None, error=None, usage_run_id=uuid4().hex, source_fingerprints={**job.source_fingerprints, next_voice_id: source_fingerprint(self.voice_library, next_voice_id)})
         next_job = self.get_job(job_id)
         self._tasks[job_id] = asyncio.create_task(
             self._run_segment_regeneration(
@@ -287,7 +293,7 @@ class SpeechJobService:
             else segment
             for segment in job.segments
         )
-        self._update_job(job_id, status="pending", active_segment_id=None, error=None, segments=updated_segments)
+        self._update_job(job_id, status="pending", active_segment_id=None, error=None, segments=updated_segments, usage_run_id=uuid4().hex, source_fingerprints={**job.source_fingerprints, asset.id: source_fingerprint(self.voice_library, asset.id)})
         next_job = self.get_job(job_id)
         self._tasks[job_id] = asyncio.create_task(
             self._run_voice_regeneration(
@@ -323,27 +329,27 @@ class SpeechJobService:
         model_id: str | None,
         provider_key: str | None,
     ) -> None:
-        self._update_job(job_id, status="running", error=None)
         try:
-            for segment in self.get_job(job_id).segments:
-                if segment.status == "success":
-                    continue
-                await self._generate_segment(
-                    job_id,
-                    segment,
-                    provider=provider,
-                    model_id=model_id,
-                    voice_settings=segment.voice_settings,
-                    provider_key=provider_key,
-                )
-            await self._rebuild_result(job_id)
+            async with self._execution_scope(job_id, provider, provider_key):
+                for segment in await self._scheduled_segments(job_id):
+                    if segment.status == "success":
+                        continue
+                    await self._generate_segment(
+                        job_id,
+                        segment,
+                        provider=provider,
+                        model_id=model_id,
+                        voice_settings=segment.voice_settings,
+                        provider_key=provider_key,
+                    )
+                await self._rebuild_result(job_id)
         except asyncio.CancelledError:
             self._cancel_job_state(job_id)
             raise
-        except (SpeechServiceError, SpeechAudioProcessorError) as exc:
-            detail = exc.detail
+        except (SpeechServiceError, SpeechAudioProcessorError, ProviderError) as exc:
+            detail = getattr(exc, "detail", str(exc))
             self._fail_active_segment(job_id, detail)
-            self._update_job(job_id, status="error", error=detail, active_segment_id=None)
+            self._update_job(job_id, status="error", error=detail, error_code=getattr(exc, "code", None), error_voice_id=self._active_voice_id(job_id), active_segment_id=None)
         except Exception:
             self._fail_active_segment(job_id, "Speech job failed.")
             self._update_job(job_id, status="error", error="Speech job failed.", active_segment_id=None)
@@ -359,25 +365,25 @@ class SpeechJobService:
         model_id: str | None,
         provider_key: str | None,
     ) -> None:
-        self._update_job(job_id, status="running", error=None)
         try:
-            segment = self._segment(self.get_job(job_id), segment_id)
-            await self._generate_segment(
-                job_id,
-                segment,
-                provider=provider,
-                model_id=model_id,
-                voice_settings=segment.voice_settings,
-                provider_key=provider_key,
-            )
-            await self._rebuild_result(job_id)
+            async with self._execution_scope(job_id, provider, provider_key):
+                segment = self._segment(self.get_job(job_id), segment_id)
+                await self._generate_segment(
+                    job_id,
+                    segment,
+                    provider=provider,
+                    model_id=model_id,
+                    voice_settings=segment.voice_settings,
+                    provider_key=provider_key,
+                )
+                await self._rebuild_result(job_id)
         except asyncio.CancelledError:
             self._cancel_job_state(job_id)
             raise
-        except (SpeechServiceError, SpeechAudioProcessorError) as exc:
-            detail = exc.detail
+        except (SpeechServiceError, SpeechAudioProcessorError, ProviderError) as exc:
+            detail = getattr(exc, "detail", str(exc))
             self._fail_active_segment(job_id, detail)
-            self._update_job(job_id, status="error", error=detail, active_segment_id=None)
+            self._update_job(job_id, status="error", error=detail, error_code=getattr(exc, "code", None), error_voice_id=self._active_voice_id(job_id), active_segment_id=None)
         except Exception:
             self._fail_active_segment(job_id, "Speech segment regeneration failed.")
             self._update_job(job_id, status="error", error="Speech segment regeneration failed.", active_segment_id=None)
@@ -393,31 +399,84 @@ class SpeechJobService:
         model_id: str | None,
         provider_key: str | None,
     ) -> None:
-        self._update_job(job_id, status="running", error=None)
         try:
-            segments = tuple(segment for segment in self.get_job(job_id).segments if segment.voice_id == voice_id)
-            for segment in segments:
-                await self._generate_segment(
-                    job_id,
-                    segment,
-                    provider=provider,
-                    model_id=model_id,
-                    voice_settings=segment.voice_settings,
-                    provider_key=provider_key,
-                )
-            await self._rebuild_result(job_id)
+            async with self._execution_scope(job_id, provider, provider_key):
+                segments = tuple(segment for segment in self.get_job(job_id).segments if segment.voice_id == voice_id)
+                for segment in segments:
+                    await self._generate_segment(
+                        job_id,
+                        segment,
+                        provider=provider,
+                        model_id=model_id,
+                        voice_settings=segment.voice_settings,
+                        provider_key=provider_key,
+                    )
+                await self._rebuild_result(job_id)
         except asyncio.CancelledError:
             self._cancel_job_state(job_id)
             raise
-        except (SpeechServiceError, SpeechAudioProcessorError) as exc:
-            detail = exc.detail
+        except (SpeechServiceError, SpeechAudioProcessorError, ProviderError) as exc:
+            detail = getattr(exc, "detail", str(exc))
             self._fail_active_segment(job_id, detail)
-            self._update_job(job_id, status="error", error=detail, active_segment_id=None)
+            self._update_job(job_id, status="error", error=detail, error_code=getattr(exc, "code", None), error_voice_id=self._active_voice_id(job_id), active_segment_id=None)
         except Exception:
             self._fail_active_segment(job_id, "Speech voice regeneration failed.")
             self._update_job(job_id, status="error", error="Speech voice regeneration failed.", active_segment_id=None)
         finally:
             self._tasks.pop(job_id, None)
+
+    def _active_voice_id(self, job_id):
+        job = self.get_job(job_id)
+        return next((s.voice_id for s in job.segments if s.id == job.active_segment_id), None)
+
+    @asynccontextmanager
+    async def _execution_scope(self, job_id, provider, provider_key):
+        rotation = getattr(self.recipe_renderer, "rotation", None)
+        job = self.get_job(job_id)
+        remote = any(not (self.voice_library.get_asset(s.voice_id).voice_definition and
+                         self.voice_library.get_asset(s.voice_id).voice_definition.engine == "qwen-mlx")
+                     for s in job.segments if s.status != "success")
+        self._update_job(job_id, error=None, error_code=None, error_voice_id=None)
+        if rotation and remote:
+            def progress(phase):
+                self._update_job(job_id, phase=phase, status="pending" if phase == "waiting_for_account" else "running")
+            async with rotation.operation(provider, provider_key, run_id=job.usage_run_id or job.id, on_wait=progress):
+                yield
+        else:
+            self._update_job(job_id, status="running")
+            yield
+
+    async def _scheduled_segments(self, job_id):
+        rotation = getattr(self.recipe_renderer, "rotation", None)
+        resident = set()
+        if rotation and rotation.current.get():
+            execution = rotation.current.get()
+            samples, _, _ = rotation.resources()
+            for sample in samples.values():
+                resource = await rotation._adopt(execution, sample)
+                if resource.voice_id:
+                    resident.add(resource.sample_hash)
+        return grouped_segments(self.get_job(job_id).segments, self.voice_library, resident)
+
+    async def resume_job(self, job_id, *, provider, provider_key):
+        job = self.get_job(job_id)
+        if job_id in self._tasks:
+            return job
+        if job.status not in {"error", "canceled", "interrupted"}:
+            raise SpeechJobServiceError("Only incomplete jobs can be resumed.", 409)
+        for segment in job.segments:
+            if segment.status == "success":
+                path = self._segment_path(job_id, segment.id)
+                if not path.is_file() or sample_hash(path.read_bytes()) != segment.result_sha256:
+                    raise SpeechJobServiceError("Retained audio is missing or changed. Start a new generation.", 409)
+            else:
+                expected = job.source_fingerprints.get(segment.voice_id)
+                if not expected or source_fingerprint(self.voice_library, segment.voice_id) != expected:
+                    raise SpeechJobServiceError("Voice sources changed or this job lacks a source snapshot. Start a new generation.", 409)
+        segments = tuple(segment if segment.status == "success" else replace(segment, status="pending", error=None) for segment in job.segments)
+        self._update_job(job_id, segments=segments, status="pending", phase="waiting_for_account", error=None, error_code=None, error_voice_id=None)
+        self._tasks[job_id] = asyncio.create_task(self._run_job(job_id, provider=provider, model_id=job.model_id, provider_key=provider_key))
+        return self.get_job(job_id)
 
     async def _generate_segment(
         self,
@@ -430,7 +489,7 @@ class SpeechJobService:
         provider_key: str | None,
     ) -> None:
         self._replace_segment(job_id, replace(segment, status="running", error=None))
-        self._update_job(job_id, active_segment_id=segment.id)
+        self._update_job(job_id, active_segment_id=segment.id, phase="generating")
         speech = await generate_speech(
             text=segment.text,
             voice_id=segment.voice_id,
@@ -570,6 +629,8 @@ class SpeechJobService:
 
     def _update_job(self, job_id: str, **changes: object) -> None:
         job = self.get_job(job_id)
+        if changes.get("status") in {"success", "error", "canceled", "interrupted"}:
+            changes["phase"] = None
         updated_job = replace(job, updated_at=_utc_now(), **changes)
         self._jobs[job_id] = updated_job
         self._persist_job(updated_job)
