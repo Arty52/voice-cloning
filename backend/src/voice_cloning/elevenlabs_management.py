@@ -93,8 +93,10 @@ class ElevenLabsManagement:
         return sha256(identity.encode()).hexdigest()
 
     async def get_voice(self, voice_id, key):
-        data = await self.request("GET", "/voices/" + quote(voice_id, safe=""), key)
-        return RemoteVoice.parse(data) if data is not None else None
+        # The single-voice endpoint omits ownership and can return HTTP 400
+        # for a deleted voice. The complete v2 inventory supplies ownership
+        # and proves absence without interpreting unrelated request failures.
+        return next((voice for voice in await self.list_voices(key) if voice.voice_id == voice_id), None)
 
     async def list_voices(self, key):
         voices, token, seen = [], None, set()
