@@ -265,9 +265,12 @@ class PostgresVoiceLibrary(VoiceLibrary):
         provider_id: str | None = None,
         voice_preset_id: str | None = None,
         voice_settings: Mapping[str, object] | None = None,
+        cloud_retention: str | None = None,
     ) -> dict[str, object]:
-        if name is None and voice_preset_id is None and voice_settings is None:
+        if name is None and voice_preset_id is None and voice_settings is None and cloud_retention is None:
             raise HTTPException(status_code=422, detail="Voice name, preset, or settings are required.")
+        if cloud_retention is not None and cloud_retention not in {"normal", "prefer", "never"}:
+            raise HTTPException(status_code=422, detail="Invalid cloud retention preference.")
         display_name = name.strip() if name is not None else None
         if display_name == "":
             raise HTTPException(status_code=422, detail="Voice name is required.")
@@ -287,6 +290,8 @@ class PostgresVoiceLibrary(VoiceLibrary):
                     if existing.id != voice_id and slugify_voice_name(existing.name) == normalized_name:
                         raise HTTPException(status_code=409, detail="A voice with that name already exists.")
                 asset = replace(asset, name=display_name)
+            if cloud_retention is not None:
+                asset = replace(asset, cloud_retention=cloud_retention)
             if resolved_voice_preset_id is not None:
                 asset = replace(asset, voice_preset_id=resolved_voice_preset_id)
             if voice_settings is not None and normalized_provider_id is not None:

@@ -35,6 +35,7 @@ class VoiceRecord(Base):
     source_file_path: Mapped[str | None] = mapped_column(Text)
     source_content_type: Mapped[str | None] = mapped_column(String(255))
     source_sha256: Mapped[str | None] = mapped_column(String(64))
+    cloud_retention: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal", nullable=False)
     voice_preset_id: Mapped[str] = mapped_column(String(64), default="standardNarration", nullable=False)
     voice_settings_by_provider: Mapped[dict[str, Any]] = mapped_column(_json_document(), default=dict, nullable=False)
     voice_definition: Mapped[dict[str, Any] | None] = mapped_column(_json_document())

@@ -1361,6 +1361,7 @@ def test_sqlalchemy_voice_repository_roundtrips_voice_asset() -> None:
         sha256="abc123",
         source="upload",
         created_at="2026-07-01T12:00:00+00:00",
+        cloud_retention="never",
         voice_preset_id="animatedDialogue",
         voice_settings_by_provider={"elevenlabs": {"speed": 1.05}},
         processing_steps=(step,),

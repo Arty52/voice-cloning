@@ -116,6 +116,7 @@ class VoiceLibraryProtocol(Protocol):
         provider_id: str | None = None,
         voice_preset_id: str | None = None,
         voice_settings: Mapping[str, object] | None = None,
+        cloud_retention: str | None = None,
     ) -> dict[str, object]: ...
 
     def delete_asset(self, voice_id: str) -> dict[str, object]: ...
@@ -442,10 +443,13 @@ class VoiceLibrary:
         provider_id: str | None = None,
         voice_preset_id: str | None = None,
         voice_settings: Mapping[str, object] | None = None,
+        cloud_retention: str | None = None,
     ) -> dict[str, object]:
-        if name is None and voice_preset_id is None and voice_settings is None:
+        if name is None and voice_preset_id is None and voice_settings is None and cloud_retention is None:
             raise HTTPException(status_code=422, detail="Voice name, preset, or settings are required.")
 
+        if cloud_retention is not None and cloud_retention not in {"normal", "prefer", "never"}:
+            raise HTTPException(status_code=422, detail="Invalid cloud retention preference.")
         display_name = name.strip() if name is not None else None
         if display_name == "":
             raise HTTPException(status_code=422, detail="Voice name is required.")
@@ -469,6 +473,8 @@ class VoiceLibrary:
                 raise HTTPException(status_code=409, detail="A voice with that name already exists.")
 
             voices[voice_index]["name"] = display_name
+        if cloud_retention is not None:
+            voices[voice_index]["cloudRetention"] = cloud_retention
         if resolved_voice_preset_id is not None:
             voices[voice_index]["voicePresetId"] = resolved_voice_preset_id
         if voice_settings is not None and normalized_provider_id is not None:
@@ -602,6 +608,7 @@ class VoiceLibrary:
             source_file_path=_optional_str(payload.get("sourceFilePath")),
             source_content_type=_optional_str(payload.get("sourceContentType")),
             source_sha256=_optional_str(payload.get("sourceSha256")),
+            cloud_retention=str(payload.get("cloudRetention", "normal")),
             voice_preset_id=_normalize_voice_preset_id(payload.get("voicePresetId")),
             voice_settings_by_provider=_voice_settings_by_provider_from_payload(payload.get("voiceSettingsByProvider")),
             processing_steps=_processing_steps_from_payload(payload.get("processingSteps")),
@@ -624,6 +631,7 @@ class VoiceLibrary:
             "sourceFilePath": asset.source_file_path,
             "sourceContentType": asset.source_content_type,
             "sourceSha256": asset.source_sha256,
+            "cloudRetention": asset.cloud_retention,
             "voicePresetId": asset.voice_preset_id,
             "voiceSettingsByProvider": _voice_settings_by_provider_to_payload(asset.voice_settings_by_provider),
             "processingSteps": [_processing_step_to_payload(step) for step in asset.processing_steps],
@@ -640,6 +648,7 @@ class VoiceLibrary:
             "sourceFilePath": None,
             "sourceContentType": None,
             "sourceSha256": None,
+            "cloudRetention": "normal",
             "voicePresetId": DEFAULT_VOICE_PRESET_ID,
             "voiceSettingsByProvider": {},
             "processingSteps": [],

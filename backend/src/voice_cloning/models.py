@@ -81,6 +81,7 @@ class VoiceAsset:
     source_file_path: str | None = None
     source_content_type: str | None = None
     source_sha256: str | None = None
+    cloud_retention: str = "normal"
     voice_preset_id: VoicePresetId = DEFAULT_VOICE_PRESET_ID
     voice_settings_by_provider: dict[str, dict[str, object]] = field(default_factory=dict)
     processing_steps: tuple[VoiceProcessingStep, ...] = ()
