@@ -79,23 +79,17 @@ class ElevenLabsProvider:
 
     async def get_subscription(self, api_key: str | None = None) -> SubscriptionSummary:
         resolved_api_key = self._resolve_api_key(api_key)
-        url = f"{self.settings.elevenlabs_api_base_url}/user/subscription"
-        headers = {"xi-api-key": resolved_api_key}
-        async with httpx.AsyncClient(timeout=30) as client:
+        payload = await self.management.request("GET", "/user/subscription", resolved_api_key)
+        # The extended subscription endpoint omits the operation maximum on
+        # current API versions; it is documented on /user.subscription.
+        if _optional_int_payload(payload.get("max_voice_add_edits")) is None:
             try:
-                response = await client.get(url, headers=headers)
-                response.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                failure = provider_failure(exc.response)
-                if failure.code != "provider_error":
-                    raise failure from exc
-                raise ElevenLabsError(_public_error(exc.response), status_code=502) from exc
-            except httpx.RequestError as exc:
-                raise ElevenLabsError("Unable to reach the ElevenLabs API.", status_code=503) from exc
-
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ElevenLabsError("ElevenLabs returned an invalid subscription payload.")
+                user = await self.management.request("GET", "/user", resolved_api_key)
+            except ProviderError:
+                user = {}  # Preserve available quota fields; unknown stays unknown.
+            subscription = user.get("subscription")
+            if isinstance(subscription, dict):
+                payload = {**payload, "max_voice_add_edits": subscription.get("max_voice_add_edits")}
         return _subscription_from_payload(payload)
 
     async def list_models(self, api_key: str | None = None) -> list[ModelSummary]:

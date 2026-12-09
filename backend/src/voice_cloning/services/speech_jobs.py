@@ -203,6 +203,12 @@ class SpeechJobService:
             return persisted_job
         raise SpeechJobServiceError("Speech job was not found.", 404)
 
+    async def close(self) -> None:
+        tasks = tuple(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     async def cancel_job(self, job_id: str) -> SpeechJob:
         job = self.get_job(job_id)
         if job.status in {"success", "error", "canceled", "interrupted"}:
@@ -437,7 +443,7 @@ class SpeechJobService:
                          self.voice_library.get_asset(s.voice_id).voice_definition.engine == "qwen-mlx")
                      for s in job.segments if s.status != "success")
         self._update_job(job_id, error=None, error_code=None, error_voice_id=None)
-        if rotation and remote:
+        if rotation and remote and hasattr(provider, "management"):
             def progress(phase):
                 self._update_job(job_id, phase=phase, status="pending" if phase == "waiting_for_account" else "running")
             async with rotation.operation(provider, provider_key, run_id=job.usage_run_id or job.id, on_wait=progress):

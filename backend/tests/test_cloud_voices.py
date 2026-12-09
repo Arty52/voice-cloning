@@ -166,3 +166,108 @@ def test_account_queue_cancellation_and_usage_deduplication(tmp_path):
         assert sum(map(len, voice.usage.values())) == 1
         c.close()
     asyncio.run(run())
+
+
+def test_repeated_cancel_drains_provider_before_another_account_job(tmp_path):
+    async def run():
+        c, p, library, assets = fixture(tmp_path, limit=1)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = p.create_speech
+        async def slow(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            return await original(*args, **kwargs)
+        p.create_speech = slow
+        first = asyncio.create_task(generate(c, p, library, assets[0]))
+        await entered.wait()
+        first.cancel()
+        await asyncio.sleep(0)
+        first.cancel()
+        second = asyncio.create_task(generate(c, p, library, assets[1]))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not first.done() and not second.done()
+        assert not p.deleted
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        await second
+        assert len(p.deleted) == 1
+        c.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('ambiguous', [False, True])
+def test_failed_delete_keeps_local_assets_and_recovers_safely(tmp_path, ambiguous):
+    async def run():
+        c, p, library, assets = fixture(tmp_path, limit=1)
+        await generate(c, p, library, assets[0])
+        original = p.delete_voice
+        async def fail(voice_id, key):
+            if ambiguous:
+                await original(voice_id, key)
+            raise ProviderError('Deletion response failed', 503 if ambiguous else 403, code='provider_permission')
+        p.delete_voice = fail
+        with pytest.raises(ProviderError) as error:
+            await generate(c, p, library, assets[1])
+        assert error.value.code == ('voice_mutation_uncertain' if ambiguous else 'provider_permission')
+        assert bool(c.store.account('account').pending) == ambiguous
+        assert library.get_sample(assets[0].id).content
+        p.delete_voice = original
+        await generate(c, p, library, assets[1])
+        assert len(p.deleted) == 1
+        c.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('managed', [False, True])
+def test_only_confirmed_studio_legacy_clones_are_adopted_for_rotation(tmp_path, managed):
+    from voice_cloning.models import CachedVoice
+    async def run():
+        c, p, library, assets = fixture(tmp_path, limit=1)
+        sample = library.get_sample(assets[0].id)
+        p.remote['legacy'] = RemoteVoice('legacy', f'Local clone {sample.sha256[:12]}',
+            'Created by the local voice-cloning app.' if managed else 'User-owned voice', True, 'cloned', False, False)
+        c.cache.set_cached(sample.sha256, CachedVoice('legacy', sample.filename, '', False), p.resolve_key(None).cache_namespace)
+        await generate(c, p, library, assets[0])
+        if managed:
+            await generate(c, p, library, assets[1])
+            assert p.deleted == ['legacy']
+        else:
+            with pytest.raises(ProviderError) as error:
+                await generate(c, p, library, assets[1])
+            assert error.value.code == 'voice_capacity_blocked'
+            assert not p.deleted
+        c.close()
+    asyncio.run(run())
+
+
+def test_expired_remix_validation_precedes_any_eviction(tmp_path):
+    from voice_cloning.elevenlabs_remix import ElevenLabsRemix, RemixCandidate, account_fingerprint
+    async def run():
+        c, p, library, assets = fixture(tmp_path, limit=1)
+        await generate(c, p, library, assets[0])
+        p.remix = ElevenLabsRemix(p.settings, clock=lambda: 100)
+        context = p.resolve_key(None)
+        candidate = RemixCandidate('candidate', b'audio', 'audio/mpeg', 1, account_fingerprint(context), 99)
+        with pytest.raises(ProviderError) as error:
+            await c.promote(p, candidate, 'Remix', 'A prompt', context)
+        assert error.value.status_code == 410
+        assert not p.deleted and p.operations == 1
+        c.close()
+    asyncio.run(run())
+
+
+def test_two_keys_for_one_account_share_queue_and_cloud_clone(tmp_path):
+    async def run():
+        c, p, library, assets = fixture(tmp_path)
+        async with c.operation(p, 'key-one'):
+            await c.synthesize(p, library.get_sample(assets[0].id), 'Hello', {}, p.default_model_id, 'key-one')
+            queued = asyncio.create_task(c.synthesize(p, library.get_sample(assets[0].id), 'Hello', {}, p.default_model_id, 'key-two'))
+            for _ in range(3):
+                await asyncio.sleep(0)
+            assert not queued.done()
+        await queued
+        assert p.operations == 1
+        c.close()
+    asyncio.run(run())

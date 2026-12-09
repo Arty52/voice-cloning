@@ -153,10 +153,15 @@ class CloudVoiceCoordinator:
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
-            try:
-                await task
-            except Exception:
-                pass
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue  # Repeated cancellation must not cancel the provider call.
+                except Exception:
+                    break
+            if not task.cancelled():
+                task.exception()  # Retrieve a failure before propagating cancellation.
             raise
 
     async def _capacity(self, execution):
@@ -201,12 +206,22 @@ class CloudVoiceCoordinator:
                 continue
             account.pending = PendingMutation(kind="delete", sample_hash=resource.sample_hash, voice_id=resource.voice_id)
             self.store.save()
-            await self._settle(execution.provider.management.delete_voice(resource.voice_id, execution.context.api_key))
+            try:
+                await self._settle(execution.provider.management.delete_voice(resource.voice_id, execution.context.api_key))
+            except ProviderError as exc:
+                self._mutation_failed(account, exc)
             await self._reconcile(execution)
             return
         names = [v.name for v in self.library.list_assets() if v.cloud_retention == "never"]
         suffix = " Never Rotate: " + ", ".join(names) + "." if names else ""
         raise ProviderError("No safely replaceable cloud clone is available. Change retention in Voice Library or free an ElevenLabs slot." + suffix, 409, code="voice_capacity_blocked")
+
+    def _mutation_failed(self, account, exc):
+        if exc.status_code < 500:
+            account.pending = None
+            self.store.save()
+            raise exc
+        raise self._uncertain() from exc
 
     async def acquire(self, execution, sample):
         account = self._account(execution)
@@ -228,10 +243,7 @@ class CloudVoiceCoordinator:
             try:
                 clone = await self._settle(execution.provider.create_voice(sample, api_key=execution.context.api_key, management_marker=marker))
             except ProviderError as exc:
-                if exc.status_code < 500:
-                    account.pending = None
-                    self.store.save()
-                raise
+                self._mutation_failed(account, exc)
             resource.voice_id, resource.managed, resource.marker = clone.voice_id, True, marker
             resource.requires_verification = clone.requires_verification
             resource.created_at = datetime.now(UTC).isoformat()
@@ -268,16 +280,23 @@ class CloudVoiceCoordinator:
 
     async def promote(self, provider, candidate, name, prompt, context):
         from ..voice_recipes import ProviderBinding
+        from ..elevenlabs_remix import verify_binding
+        verify_binding(ProviderBinding(voice_id=candidate.generated_voice_id,
+                                      account_fingerprint=candidate.account_fingerprint), context)
         async with self.operation(provider, context.api_key) as execution:
             account = self._account(execution)
             receipt = account.promotions.get(candidate.generated_voice_id)
             if receipt:
                 return ProviderBinding(voice_id=receipt, account_fingerprint=candidate.account_fingerprint)
+            provider.remix.validate_promotion(candidate, name, context)
             await self._capacity(execution)
             marker = f"Voice Studio remix {self.store.state.installation_id} {uuid4().hex}"
             account.pending = PendingMutation(kind="promotion", sample_hash=candidate.generated_voice_id, marker=marker)
             self.store.save()
-            binding = await self._settle(provider.remix.promote(candidate, name, prompt, context, management_marker=marker))
+            try:
+                binding = await self._settle(provider.remix.promote(candidate, name, prompt, context, management_marker=marker))
+            except ProviderError as exc:
+                self._mutation_failed(account, exc)
             account.promotions[candidate.generated_voice_id] = binding.voice_id
             account.pending = None
             self.store.save()
