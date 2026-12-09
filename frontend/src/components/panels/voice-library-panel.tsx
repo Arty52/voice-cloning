@@ -1,4 +1,5 @@
-import { CloudRetentionControl, CLOUD_RETENTION_LABELS } from "@/components/cloud-retention-control"
+import { CLOUD_RETENTION_LABELS } from "@/lib/cloud-voice-status"
+import { CloudRetentionControl } from "@/components/cloud-retention-control"
 import type { CloudRetention } from "@/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { isLocalVoice } from "@/lib/voice-definition"

@@ -1,3 +1,9 @@
+import type { CloudRetention } from "@/types"
+
+export const CLOUD_RETENTION_LABELS: Record<CloudRetention, string> = {
+  normal: "Normal", prefer: "Prefer To Keep", never: "Never Rotate",
+}
+
 export function cloudVoiceIssueTitle(code?: string | null) {
   switch (code) {
     case "voice_verification_required": return "Verification Required"
