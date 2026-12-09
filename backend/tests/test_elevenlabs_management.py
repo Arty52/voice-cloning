@@ -75,3 +75,18 @@ def test_subscription_reads_operation_maximum_from_user(monkeypatch, user_availa
     assert summary.max_voice_add_edits == (65 if user_available else None)
     assert calls == ["/v1/user/subscription", "/v1/user"]
     assert "private@" not in str(summary)
+
+
+@pytest.mark.parametrize("status", [400, 413, 422])
+def test_rejected_clone_upload_is_definitive(monkeypatch, status):
+    from voice_cloning.elevenlabs_client import ElevenLabsProvider
+    from voice_cloning.models import VoiceSample
+    settings = SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1", elevenlabs_api_key="test-key")
+    transport = httpx.MockTransport(lambda _: httpx.Response(status, json={"detail": {"status": "invalid_sample", "message": "private-key"}}))
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(transport=transport, **kwargs))
+    with pytest.raises(ProviderError) as failure:
+        asyncio.run(ElevenLabsProvider(settings).create_voice(VoiceSample(b"audio", "voice.wav", "audio/wav", "a" * 64)))
+    assert failure.value.status_code == status
+    assert failure.value.code == "provider_request_rejected"
+    assert "private-key" not in str(failure.value)

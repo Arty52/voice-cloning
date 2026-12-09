@@ -164,13 +164,13 @@ class CloudVoiceCoordinator:
                 task.exception()  # Retrieve a failure before propagating cancellation.
             raise
 
-    async def _capacity(self, execution):
+    async def _capacity(self, execution, *, instant_clone=True):
         account = self._account(execution)
         summary = await execution.provider.get_subscription(api_key=execution.context.api_key)
         values = (summary.voice_slots_used, summary.voice_limit, summary.voice_add_edit_counter, summary.max_voice_add_edits)
         if any(type(value) is not int or value < 0 for value in values):
             raise ProviderError("Voice slot or operation limits are unavailable. Existing cloud voices can still be used.", 409, code="voice_metadata_unavailable")
-        if summary.can_use_instant_voice_cloning is not True:
+        if instant_clone and summary.can_use_instant_voice_cloning is not True:
             raise ProviderError("This account cannot create instant voice clones.", 403, code="provider_permission")
         if account.operation_reset != summary.next_character_count_reset_unix:
             account.operation_floor = summary.voice_add_edit_counter
@@ -289,7 +289,7 @@ class CloudVoiceCoordinator:
             if receipt:
                 return ProviderBinding(voice_id=receipt, account_fingerprint=candidate.account_fingerprint)
             provider.remix.validate_promotion(candidate, name, context)
-            await self._capacity(execution)
+            await self._capacity(execution, instant_clone=False)
             marker = f"Voice Studio remix {self.store.state.installation_id} {uuid4().hex}"
             account.pending = PendingMutation(kind="promotion", sample_hash=candidate.generated_voice_id, marker=marker)
             self.store.save()

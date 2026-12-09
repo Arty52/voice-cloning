@@ -271,3 +271,49 @@ def test_two_keys_for_one_account_share_queue_and_cloud_clone(tmp_path):
         assert p.operations == 1
         c.close()
     asyncio.run(run())
+
+
+def test_rejected_upload_does_not_block_existing_voices_or_retry(tmp_path):
+    async def run():
+        c, p, library, assets = fixture(tmp_path)
+        await generate(c, p, library, assets[0])
+        original = p.create_voice
+        async def rejected(*args, **kwargs):
+            raise ProviderError('Invalid sample', 422, code='provider_request_rejected')
+        p.create_voice = rejected
+        with pytest.raises(ProviderError) as error:
+            await generate(c, p, library, assets[1])
+        assert error.value.code == 'provider_request_rejected'
+        assert c.store.account('account').pending is None
+        await generate(c, p, library, assets[0])
+        p.create_voice = original
+        await generate(c, p, library, assets[1])
+        assert p.operations == 2
+        c.close()
+    asyncio.run(run())
+
+
+def test_remix_promotion_does_not_require_instant_cloning_entitlement(tmp_path):
+    from voice_cloning.elevenlabs_remix import ElevenLabsRemix, RemixCandidate, account_fingerprint
+    from voice_cloning.voice_recipes import ProviderBinding
+    async def run():
+        c, p, library, assets = fixture(tmp_path)
+        subscription = p.get_subscription
+        async def no_cloning(*args, **kwargs):
+            return replace(await subscription(*args, **kwargs), can_use_instant_voice_cloning=False)
+        p.get_subscription = no_cloning
+        context = p.resolve_key(None)
+        remix = ElevenLabsRemix(p.settings, clock=lambda: 100)
+        async def promoted(*args, **kwargs):
+            return ProviderBinding(voice_id='remix', account_fingerprint=account_fingerprint(context))
+        remix.promote = promoted
+        p.remix = remix
+        candidate = RemixCandidate('candidate', b'audio', 'audio/mpeg', 1, account_fingerprint(context), 200)
+        binding = await c.promote(p, candidate, 'Remix', 'A prompt', context)
+        assert binding.voice_id == 'remix'
+        with pytest.raises(ProviderError) as error:
+            await generate(c, p, library, assets[0])
+        assert error.value.code == 'provider_permission'
+        assert not p.deleted and not p.operations
+        c.close()
+    asyncio.run(run())
