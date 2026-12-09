@@ -30,10 +30,11 @@ class SpeechGeneration:
 
 
 class SpeechServiceError(Exception):
-    def __init__(self, detail: str, status_code: int) -> None:
+    def __init__(self, detail: str, status_code: int, code: str | None = None) -> None:
         super().__init__(detail)
         self.detail = detail
         self.status_code = status_code
+        self.code = code
 
 
 async def generate_speech(
@@ -68,7 +69,7 @@ async def generate_speech(
             rendered = await await_or_cancel_on_disconnect(is_disconnected, lambda: recipe_renderer.render(
                 asset.voice_definition, normalized_text, provider_key, voice_settings))
         except (VoiceLabError, ProviderError, RuntimeError) as exc:
-            raise SpeechServiceError(str(exc), getattr(exc, "status_code", 503)) from exc
+            raise SpeechServiceError(str(exc), getattr(exc, "status_code", 503), getattr(exc, "code", None)) from exc
         return SpeechGeneration(
             audio=rendered.audio,
             sample=VoiceSample(b"", asset.file_path, asset.content_type, asset.sha256),
@@ -87,34 +88,44 @@ async def generate_speech(
     sample = voice_library.get_sample(app_voice_id)
 
     selected_model_id = model_id.strip() if model_id and model_id.strip() else provider.default_model_id
-    cached_voice = voice_cache.get(sample.sha256, namespace=key_context.cache_namespace)
-    cache_state = "hit"
-    if cached_voice is None:
-        cached_voice = _migrate_legacy_server_cache_entry(voice_cache, sample, key_context)
-    if cached_voice is None:
-        cache_state = "miss"
+    rotation = getattr(recipe_renderer, "rotation", None)
+    if rotation and hasattr(provider, "management"):
         try:
-            clone = await await_or_cancel_on_disconnect(
+            speech, cached_voice, cache_state = await await_or_cancel_on_disconnect(
                 is_disconnected,
-                lambda: provider.create_voice(sample, api_key=key_context.api_key),
+                lambda: rotation.synthesize(provider, sample, normalized_text, normalized_voice_settings, selected_model_id, provider_key),
             )
         except ProviderError as exc:
-            raise SpeechServiceError(str(exc), exc.status_code) from exc
-        cached_voice = voice_cache.set(sample, clone, namespace=key_context.cache_namespace)
-
-    try:
-        speech = await await_or_cancel_on_disconnect(
-            is_disconnected,
-            lambda: provider.create_speech(
-                cached_voice.voice_id,
-                normalized_text,
-                normalized_voice_settings,
-                selected_model_id,
-                api_key=key_context.api_key,
-            ),
-        )
-    except ProviderError as exc:
-        raise SpeechServiceError(str(exc), exc.status_code) from exc
+            raise SpeechServiceError(str(exc), exc.status_code, exc.code) from exc
+    else:
+        cached_voice = voice_cache.get(sample.sha256, namespace=key_context.cache_namespace)
+        cache_state = "hit"
+        if cached_voice is None:
+            cached_voice = _migrate_legacy_server_cache_entry(voice_cache, sample, key_context)
+        if cached_voice is None:
+            cache_state = "miss"
+            try:
+                clone = await await_or_cancel_on_disconnect(
+                    is_disconnected,
+                    lambda: provider.create_voice(sample, api_key=key_context.api_key),
+                )
+            except ProviderError as exc:
+                raise SpeechServiceError(str(exc), exc.status_code, exc.code) from exc
+            cached_voice = voice_cache.set(sample, clone, namespace=key_context.cache_namespace)
+    
+        try:
+            speech = await await_or_cancel_on_disconnect(
+                is_disconnected,
+                lambda: provider.create_speech(
+                    cached_voice.voice_id,
+                    normalized_text,
+                    normalized_voice_settings,
+                    selected_model_id,
+                    api_key=key_context.api_key,
+                ),
+            )
+        except ProviderError as exc:
+            raise SpeechServiceError(str(exc), exc.status_code, exc.code) from exc
 
     return SpeechGeneration(
         audio=speech.audio,

@@ -1,5 +1,6 @@
 """Voice Lab orchestration: immutable inputs, explicit previews, and recipe saves."""
 import asyncio
+from contextlib import nullcontext
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -85,21 +86,30 @@ class VoiceLabService:
         try:
             job["status"] = "running"
             self.store.save(job)
-            if request.mode == "remix":
-                provider, context, voice_id = await self.renderer.provider_voice(definition, provider_key)
-                candidates = await provider.remix.previews(voice_id, request.prompt, request.text, request.strength, context)
-                for candidate in candidates:
-                    self._candidate(job, candidate.audio, candidate.content_type, {
-                        "generatedVoiceId": candidate.generated_voice_id, "expiresAt": candidate.expires_at,
-                        "durationSeconds": candidate.duration_seconds})
-            else:
-                result = await self.renderer.render(definition, request.text, provider_key, apply_acoustics=False)
-                self._candidate(job, result.audio, result.content_type)
+            rotation = self.renderer.rotation
+            scope = rotation.operation(self.renderer.registry.get("elevenlabs"), provider_key) if rotation and definition.engine == "elevenlabs" else nullcontext()
+            async with scope:
+                if request.mode == "remix":
+                    provider, context, voice_id = await self.renderer.provider_voice(definition, provider_key)
+                    preview = provider.remix.previews(voice_id, request.prompt, request.text, request.strength, context)
+                    candidates = await rotation._settle(preview) if rotation else await preview
+                    if rotation and not definition.provider_binding:
+                        execution = rotation.current.get()
+                        resource = rotation._account(execution).voices[definition.sources[0].sha256]
+                        resource.record_use(execution.run_id, datetime.now(UTC))
+                        rotation.store.save()
+                    for candidate in candidates:
+                        self._candidate(job, candidate.audio, candidate.content_type, {
+                            "generatedVoiceId": candidate.generated_voice_id, "expiresAt": candidate.expires_at,
+                            "durationSeconds": candidate.duration_seconds})
+                else:
+                    result = await self.renderer.render(definition, request.text, provider_key, apply_acoustics=False)
+                    self._candidate(job, result.audio, result.content_type)
             job["status"] = "success"
         except asyncio.CancelledError:
             job.update(status="canceled", error="Voice preview was canceled.")
         except (VoiceLabError, ProviderError) as exc:
-            job.update(status="error", error=str(exc))
+            job.update(status="error", error=str(exc), errorCode=getattr(exc, "code", None))
         except Exception:
             job.update(status="error", error="Voice preview failed. Check the selected sources and engine.")
         finally:
@@ -125,7 +135,7 @@ class VoiceLabService:
         return {key: job[key] for key in ("id", "status", "createdAt", "fingerprint", "request", "error")} | {
             "definition": job["definition"], "candidates": [{key: candidate[key] for key in ("id", "contentType")} |
                 {"audioUrl": f"/api/voice-lab/previews/{job['id']}/candidates/{candidate['id']}/audio",
-                 "expiresAt": candidate.get("expiresAt")} for candidate in job["candidates"]]}
+                 "expiresAt": candidate.get("expiresAt")} for candidate in job["candidates"]], "errorCode": job.get("errorCode")}
 
     def candidate(self, job, candidate_id):
         candidate = next((item for item in job["candidates"] if item["id"] == candidate_id), None)
@@ -193,14 +203,14 @@ class VoiceLabService:
         provider = self.renderer.registry.get("elevenlabs")
         context = provider.resolve_key(provider_key)
         if not candidate.get("binding"):
-            if job.get("promotionUncertain"):
+            if job.get("promotionUncertain") and not self.renderer.rotation:
                 raise VoiceLabError("Provider promotion could not be confirmed. Check your ElevenLabs voices before generating a new remix.", 409)
             job["promotionPending"] = True
             self.store.save(job)
             try:
                 preview = RemixCandidate(candidate["generatedVoiceId"], audio, candidate["contentType"],
                     candidate["durationSeconds"], job["accountFingerprint"], candidate["expiresAt"])
-                binding = await provider.remix.promote(preview, name, job["request"]["prompt"], context)
+                binding = await self.renderer.rotation.promote(provider, preview, name, job["request"]["prompt"], context) if self.renderer.rotation else await provider.remix.promote(preview, name, job["request"]["prompt"], context)
                 candidate["binding"] = binding.model_dump(mode="json", by_alias=True)
                 self.store.save(job)
             except ProviderError as exc:
