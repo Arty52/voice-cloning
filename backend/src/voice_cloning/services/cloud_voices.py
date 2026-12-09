@@ -218,6 +218,8 @@ class CloudVoiceCoordinator:
 
     def _mutation_failed(self, account, exc):
         if exc.status_code < 500:
+            if account.pending and account.pending.kind in {"create", "promotion"}:
+                account.operation_floor = max(0, account.operation_floor - 1)
             account.pending = None
             self.store.save()
             raise exc
