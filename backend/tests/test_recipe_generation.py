@@ -95,3 +95,21 @@ def test_wav_segment_download_uses_matching_extension(tmp_path):
         response = client.get("/api/speech/jobs/job/segments/segment/result")
     assert response.headers["content-type"] == "audio/wav"
     assert 'filename="segment.wav"' in response.headers["content-disposition"]
+
+
+def test_job_submission_reports_changed_recipe_source_as_conflict(tmp_path):
+    from voice_cloning.api.routes.speech_jobs import create_speech_jobs_router
+    service, library, native, provider, a, b = fixture(tmp_path)
+    saved = asyncio.run(saved_voice(service, a, b))
+    library.resolve_asset_path(a).write_bytes(b'changed source')
+    renderer = service.renderer
+    jobs = SpeechJobService(renderer.settings, renderer.cache, library, recipe_renderer=renderer)
+    app = FastAPI()
+    app.include_router(create_speech_jobs_router(renderer.registry, jobs))
+    with TestClient(app) as client:
+        response = client.post('/api/speech/jobs', json={
+            'text': 'Hello', 'defaultVoiceId': saved.id,
+            'segments': [{'text': 'Hello', 'voiceId': saved.id, 'assignmentKind': 'default'}]})
+    assert response.status_code == 409
+    assert 'source changed' in response.json()['detail']
+    assert not jobs._jobs and not jobs._tasks and not provider.created_samples
