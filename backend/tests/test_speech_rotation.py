@@ -96,3 +96,36 @@ def test_resume_rejects_changed_audio_and_sources(tmp_path):
             await jobs.resume_job(job.id, provider=p, provider_key=None)
         c.close()
     asyncio.run(run())
+
+
+def test_resume_api_keeps_error_classification_and_accepts_provider_key(tmp_path):
+    from test_api import make_client, wait_for_speech_job
+    from voice_cloning.providers import ProviderError
+    client, provider = make_client(tmp_path)
+    provider.create_voice_error = ProviderError("Verify the voice.", 409, code="voice_verification_required")
+    with client:
+        response = client.post("/api/speech/jobs", json={"text": "Hello", "defaultVoiceId": "default", "segments": [{"text": "Hello", "voiceId": "default", "assignmentKind": "default"}]})
+        assert response.status_code == 202
+        job_id = response.json()["job"]["id"]
+        failed = wait_for_speech_job(client, job_id, status="error")
+        assert failed["errorCode"] == "voice_verification_required"
+        assert failed["errorVoiceId"] == "default"
+        provider.create_voice_error = None
+        resumed = client.post(f"/api/speech/jobs/{job_id}/resume", headers={"X-Voice-Provider-Key": "browser-key"})
+        assert resumed.status_code == 202
+        assert wait_for_speech_job(client, job_id)["status"] == "success"
+        assert provider.create_voice_api_keys[-1] == "browser-key"
+
+
+def test_job_recovery_fields_survive_persistence_payload(tmp_path):
+    import json
+    from dataclasses import asdict
+    from voice_cloning.persistence.jobs import _speech_job_from_payload
+    async def run():
+        c, p, library, assets, jobs, _ = setup(tmp_path, 2, 1)
+        library.update_asset(assets[0].id, cloud_retention="never")
+        job, _ = await start(jobs, p, assets, [0, 1])
+        restored = _speech_job_from_payload(json.loads(json.dumps(asdict(job))))
+        assert restored == job
+        c.close()
+    asyncio.run(run())

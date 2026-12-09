@@ -76,6 +76,17 @@ def create_speech_jobs_router(
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         return {"job": speech_job_payload(job)}
 
+    @router.post("/api/speech/jobs/{job_id}/resume", status_code=202)
+    async def resume_speech_job(job_id: str, provider_key: str | None = Header(default=None, alias=VOICE_PROVIDER_KEY_HEADER)):
+        try:
+            existing = speech_jobs.get_job(job_id)
+            job = await speech_jobs.resume_job(job_id, provider=provider_registry.get(existing.provider_id), provider_key=provider_key)
+        except (ProviderError, SpeechJobServiceError) as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"job": speech_job_payload(job)}
+
     @router.get("/api/speech/jobs/{job_id}")
     def speech_job(job_id: str) -> dict[str, object]:
         try:

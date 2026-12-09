@@ -419,6 +419,11 @@ def _speech_job_from_payload(payload: Mapping[str, Any]) -> SpeechJob:
         active_segment_id=_optional_str(payload.get("active_segment_id")),
         result_sha256=_optional_str(payload.get("result_sha256")),
         error=_optional_str(payload.get("error")),
+        error_code=_optional_str(payload.get("error_code")),
+        error_voice_id=_optional_str(payload.get("error_voice_id")),
+        phase=_optional_str(payload.get("phase")),
+        usage_run_id=_optional_str(payload.get("usage_run_id")),
+        source_fingerprints=dict(payload.get("source_fingerprints") or {}),
     )
 
 
