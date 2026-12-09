@@ -24,3 +24,18 @@ def test_invalid_retention_is_rejected(tmp_path, value):
     library = VoiceLibrary(make_settings(tmp_path))
     with pytest.raises(Exception, match="Invalid cloud retention"):
         library.update_asset(library.default_voice_id(), cloud_retention=value)
+
+
+def test_retention_api_is_local_and_persistent(tmp_path):
+    from test_api import make_client
+    client, provider = make_client(tmp_path)
+    voice = client.get("/api/voices").json()["voices"][0]
+    path = "/api/voices/" + voice["id"]
+    assert voice["cloudRetention"] == "normal"
+    for value in ("prefer", "never", "normal"):
+        response = client.patch(path, json={"cloudRetention": value})
+        assert response.status_code == 200
+        assert response.json()["voices"][0]["cloudRetention"] == value
+    for value in (None, "invalid"):
+        assert client.patch(path, json={"cloudRetention": value}).status_code == 422
+    assert not provider.created_samples

@@ -55,6 +55,8 @@ def create_voices_router(
 
     @router.patch("/api/voices/{voice_id}")
     def update_voice(voice_id: str, request: VoiceUpdateRequest) -> dict[str, object]:
+        if "cloudRetention" in request.model_fields_set and request.cloudRetention is None:
+            raise HTTPException(status_code=422, detail="Cloud retention is required.")
         normalized_voice_settings: dict[str, object] | None = None
         if "voiceSettings" in request.model_fields_set:
             if request.voiceSettings is None:
@@ -70,6 +72,7 @@ def create_voices_router(
         return voice_library.update_asset(
             voice_id,
             name=request.name,
+            cloud_retention=request.cloudRetention,
             provider_id=request.providerId,
             voice_preset_id=request.voicePresetId,
             voice_settings=normalized_voice_settings,
