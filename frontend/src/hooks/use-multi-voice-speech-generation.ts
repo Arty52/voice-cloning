@@ -88,7 +88,7 @@ export function useMultiVoiceSpeechGeneration({ persistGeneratedAudio }: UseMult
   const lastPersistContextRef = useRef<PersistContext | null>(null)
 
   const recovery = useMemo(() => (unreconciledRecovery ?? {
-      active: status !== "starting" && job && (job.status === "pending" || job.status === "running" || (job.status === "success" && (!successfulRun || speechResultId(job) !== speechResultId(successfulRun.job))))
+      active: status !== "starting" && job && (job.status !== "success" || (job.status === "success" && (!successfulRun || speechResultId(job) !== speechResultId(successfulRun.job))))
         ? storeSpeechRun(job.id, activeContext) : null,
       successful: successfulRun ? storeSpeechRun(successfulRun.job.id, successfulRun.context) : null,
       resultId: successfulRun?.resultId ?? null,
@@ -390,6 +390,23 @@ export function useMultiVoiceSpeechGeneration({ persistGeneratedAudio }: UseMult
     return null
   }
 
+  async function resumeGeneration(providerKey: string | null) {
+    if (busyRef.current || !job || !["error", "canceled", "interrupted"].includes(job.status)) return null
+    const context = activeContext ?? lastPersistContextRef.current
+    if (!context) return null
+    const savedJobId = job.id
+    const runId = startRun({ clearJob: false })
+    lastPersistContextRef.current = context
+    try {
+      const payload = await api.resumeSpeechJob(savedJobId, providerKey)
+      if (!isActiveRun(runId)) return null
+      updateJob(payload.job)
+      return await handleJobUpdate(payload.job, runId, context)
+    } catch (caught) {
+      return failActiveRun(runId, caught, "Unable to resume generation.")
+    }
+  }
+
   async function cancelGeneration() {
     const activeJobId = activeJobIdRef.current
     const activeRunId = runIdRef.current
@@ -626,6 +643,8 @@ export function useMultiVoiceSpeechGeneration({ persistGeneratedAudio }: UseMult
     successfulRun,
     reviseSpeech,
     canCancel,
+    canResume: !isGenerating && Boolean(job && ["error", "canceled", "interrupted"].includes(job.status) && activeContext),
+    resumeGeneration,
     cancelGeneration,
     error,
     generateSpeech,

@@ -25,6 +25,7 @@ export type VoiceLabPreview = {
   request: PreviewRequest
   definition: VoiceDefinition
   error: string | null
+  errorCode?: string | null
   candidates: { id: string; audioUrl: string; contentType: string; expiresAt: number | null }[]
 }
 async function request(path: string, key: string | null, init?: RequestInit) {

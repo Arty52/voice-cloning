@@ -6,7 +6,7 @@ import {
   CANCELED_GENERATION_MESSAGE,
   CANCEL_GENERATION_CONFIRMATION,
 } from "@/constants"
-import { createSpeech, hasModel } from "@/lib/api"
+import { ApiRequestError, createSpeech, hasModel } from "@/lib/api"
 import { buildGeneratedAudioTuningMetadata } from "@/lib/generated-audio-metadata"
 import type { SaveGeneratedAudioInput } from "@/lib/generated-audio-storage"
 import type {
@@ -46,6 +46,7 @@ const TIMER_INTERVAL_MS = 100
 export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerationOptions) {
   const [status, setStatus] = useState<RequestStatus>("idle")
   const [error, setError] = useState<string | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
   const [generationElapsedMs, setGenerationElapsedMs] = useState<number | null>(null)
   const generationAbortController = useRef<AbortController | null>(null)
   const generationStartedAtRef = useRef<number | null>(null)
@@ -100,6 +101,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
 
     setStatus("generating")
     setError(null)
+    setErrorCode(null)
     startGenerationTimer()
     const abortController = new AbortController()
     generationAbortController.current = abortController
@@ -165,6 +167,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
       finishGenerationTimer()
       setStatus("error")
       setError(caught instanceof Error ? caught.message : "Unable to generate speech.")
+      setErrorCode(caught instanceof ApiRequestError ? caught.errorCode : null)
       return null
     } finally {
       if (generationAbortController.current === abortController) {
@@ -187,6 +190,7 @@ export function useSpeechGeneration({ persistGeneratedAudio }: UseSpeechGenerati
   return {
     cancelGeneration,
     error,
+    errorCode,
     generateSpeech,
     generationElapsedMs,
     isGenerating,
