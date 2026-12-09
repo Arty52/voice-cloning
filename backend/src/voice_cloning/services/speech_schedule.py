@@ -2,6 +2,8 @@
 from hashlib import sha256
 import json
 
+from ..providers import ProviderError
+
 
 def voice_identity(library, voice_id):
     asset = library.get_asset(voice_id)
@@ -21,7 +23,7 @@ def source_fingerprint(library, voice_id):
         definition = asset.voice_definition
         for source in definition.sources:
             if library.get_sample(source.voice_id).sha256 != source.sha256:
-                raise ValueError("A voice recipe source changed. Start a new generation with an updated voice.")
+                raise ProviderError("A voice recipe source changed. Start a new generation with an updated voice.", 409, code="voice_source_changed")
         return sha256(json.dumps(definition.payload(), sort_keys=True).encode()).hexdigest()
     return library.get_sample(voice_id).sha256
 

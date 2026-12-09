@@ -496,6 +496,10 @@ class SpeechJobService:
     ) -> None:
         self._replace_segment(job_id, replace(segment, status="running", error=None))
         self._update_job(job_id, active_segment_id=segment.id, phase="generating")
+        expected = self.get_job(job_id).source_fingerprints.get(segment.voice_id)
+        if expected and source_fingerprint(self.voice_library, segment.voice_id) != expected:
+            raise SpeechServiceError("Voice sources changed after this job was created. Start a new generation.",
+                                     409, "voice_source_changed")
         speech = await generate_speech(
             text=segment.text,
             voice_id=segment.voice_id,

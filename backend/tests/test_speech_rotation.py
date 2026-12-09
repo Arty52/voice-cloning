@@ -155,3 +155,33 @@ def test_shutdown_drains_active_generation_before_releasing_registry(tmp_path):
         assert jobs.get_job(job.id).status == "canceled"
         c.close()
     asyncio.run(run())
+
+
+def test_job_rechecks_source_after_waiting_for_account(tmp_path):
+    async def run():
+        c, p, library, assets, jobs, generated = setup(tmp_path, 1, 1)
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def hold_account():
+            async with c.operation(p):
+                entered.set()
+                await release.wait()
+        holder = asyncio.create_task(hold_account())
+        await entered.wait()
+        job = await jobs.create_job(text="Hello", default_voice_id=assets[0].id, provider=p,
+            model_id=None, segment_gap_ms=0, voice_settings=None, provider_key=None,
+            segments=(SpeechJobSegmentInput(text="Hello", voice_id=assets[0].id, assignment_kind="assigned"),))
+        task = jobs._tasks[job.id]
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert jobs.get_job(job.id).phase == "waiting_for_account"
+        library.resolve_asset_path(assets[0]).write_bytes(b"changed source while queued")
+        release.set()
+        await holder
+        await task
+        result = jobs.get_job(job.id)
+        assert result.status == "error"
+        assert result.error_code == "voice_source_changed"
+        assert result.error_voice_id == assets[0].id
+        assert not p.operations and not p.deleted and not generated
+        c.close()
+    asyncio.run(run())
