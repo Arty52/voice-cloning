@@ -25,6 +25,7 @@ from ..services.user_tuning_presets import UserTuningPresetService
 from ..services.voice_ingestion import VoiceIngestionService
 from ..services.recipe_rendering import RecipeRenderer
 from ..services.voice_lab import VoiceLabService
+from ..services.cloud_voices import CloudVoiceCoordinator
 from ..voice_lab_client import VoiceLabClient
 from ..voice_library import VoiceLibraryProtocol
 from ..voice_library_factory import create_voice_library
@@ -77,8 +78,9 @@ def create_app(
         media_source_service=resolved_sample_processing_media_sources,
         job_session_factory=database_session_factory,
     )
+    rotation = CloudVoiceCoordinator(resolved_settings, resolved_library, resolved_cache) if resolved_settings.elevenlabs_voice_rotation_enabled else None
     resolved_voice_lab = voice_lab_service or VoiceLabService(RecipeRenderer(
-        resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings)))
+        resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings), rotation=rotation))
 
     resolved_speech_jobs = speech_job_service or SpeechJobService(
         resolved_settings,
@@ -106,6 +108,8 @@ def create_app(
     async def lifespan(app):
         yield
         await resolved_voice_lab.close()
+        if rotation:
+            rotation.close()
 
     app = FastAPI(title="Local Voice Cloning API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from fastapi.responses import JSONResponse
+
 import json
 from typing import Annotated
 from typing import Any
@@ -74,7 +76,7 @@ def create_speech_router(
         except SpeechGenerationCanceled as exc:
             raise HTTPException(status_code=499, detail="Speech generation was canceled.") from exc
         except SpeechServiceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "errorCode": exc.code})
 
         return audio_response(
             speech.audio,

@@ -25,8 +25,9 @@ class RecipeRender:
 
 class RecipeRenderer:
     def __init__(self, settings: Settings, library: VoiceLibraryProtocol, cache: VoiceCache,
-                 registry: ProviderRegistry, native: VoiceLabClient):
+                 registry: ProviderRegistry, native: VoiceLabClient, rotation=None):
         self.settings, self.library, self.cache, self.registry, self.native = settings, library, cache, registry, native
+        self.rotation = rotation
 
     def sources(self, definition: VoiceDefinition) -> list[VoiceSample]:
         samples = []
@@ -44,6 +45,9 @@ class RecipeRenderer:
             verify_binding(definition.provider_binding, context)
             return provider, context, definition.provider_binding.voice_id
         sample = self.sources(definition)[0]
+        if self.rotation and hasattr(provider, "management"):
+            cached, _ = await self.rotation.acquire(self.rotation.current.get(), sample)
+            return provider, context, cached.voice_id
         cached = self.cache.get(sample.sha256, namespace=context.cache_namespace)
         if cached is None:
             clone = await provider.create_voice(sample, api_key=context.api_key)
@@ -54,6 +58,12 @@ class RecipeRenderer:
 
     async def render(self, definition: VoiceDefinition, text: str, provider_key=None, voice_settings=None,
                      *, apply_acoustics=True) -> RecipeRender:
+        if definition.engine == "elevenlabs" and self.rotation:
+            async with self.rotation.operation(self.registry.get("elevenlabs"), provider_key):
+                return await self._render(definition, text, provider_key, voice_settings, apply_acoustics=apply_acoustics)
+        return await self._render(definition, text, provider_key, voice_settings, apply_acoustics=apply_acoustics)
+
+    async def _render(self, definition, text, provider_key, voice_settings, *, apply_acoustics):
         sources = self.sources(definition)
         if definition.engine == "qwen-mlx":
             if voice_settings:
@@ -63,7 +73,13 @@ class RecipeRenderer:
         else:
             provider, context, voice_id = await self.provider_voice(definition, provider_key)
             settings = provider.normalize_voice_settings(voice_settings)
-            speech = await provider.create_speech(voice_id, text, settings, definition.model_id, api_key=context.api_key)
+            if self.rotation and hasattr(provider, "management") and not definition.provider_binding:
+                speech, cached, _ = await self.rotation.synthesize(provider, sources[0], text, settings, definition.model_id, provider_key)
+                voice_id = cached.voice_id
+            elif self.rotation:
+                speech = await self.rotation._settle(provider.create_speech(voice_id, text, settings, definition.model_id, api_key=context.api_key))
+            else:
+                speech = await provider.create_speech(voice_id, text, settings, definition.model_id, api_key=context.api_key)
             result = RecipeRender(speech.audio, "audio/mpeg", "elevenlabs", definition.model_id, voice_id, speech.character_count, speech.request_id)
         if apply_acoustics and not definition.acoustics.bypass:
             from dataclasses import replace

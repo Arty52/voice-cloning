@@ -109,7 +109,7 @@ class ElevenLabsRemix:
         except (KeyError, ValueError, TypeError) as exc:
             raise ProviderError("ElevenLabs returned invalid remix preview audio.", 502) from exc
 
-    async def promote(self, candidate: RemixCandidate, name: str, prompt: str, context: ProviderKeyContext) -> ProviderBinding:
+    async def promote(self, candidate: RemixCandidate, name: str, prompt: str, context: ProviderKeyContext, *, management_marker: str | None = None) -> ProviderBinding:
         if not hmac.compare_digest(candidate.account_fingerprint, account_fingerprint(context)):
             raise ProviderError("This candidate belongs to a different ElevenLabs key or account.", 409)
         if self.clock() >= candidate.expires_at:
@@ -117,6 +117,6 @@ class ElevenLabsRemix:
         if not name.strip() or len(name.strip()) > 255:
             raise ProviderError("Use a voice name between 1 and 255 characters.", 422)
         data = await self._request("POST", "/text-to-voice", context, {
-            "voice_name": name.strip(), "voice_description": ("Voice Lab remix: " + prompt.strip())[:1000],
+            "voice_name": name.strip(), "voice_description": management_marker or ("Voice Lab remix: " + prompt.strip())[:1000],
             "generated_voice_id": _identifier(candidate.generated_voice_id)})
         return ProviderBinding(voice_id=_identifier(data.get("voice_id")), account_fingerprint=candidate.account_fingerprint)
