@@ -271,3 +271,24 @@ def test_two_keys_for_one_account_share_queue_and_cloud_clone(tmp_path):
         assert p.operations == 1
         c.close()
     asyncio.run(run())
+
+
+def test_rejected_upload_does_not_block_existing_voices_or_retry(tmp_path):
+    async def run():
+        c, p, library, assets = fixture(tmp_path)
+        await generate(c, p, library, assets[0])
+        original = p.create_voice
+        async def rejected(*args, **kwargs):
+            raise ProviderError('Invalid sample', 422, code='provider_request_rejected')
+        p.create_voice = rejected
+        with pytest.raises(ProviderError) as error:
+            await generate(c, p, library, assets[1])
+        assert error.value.code == 'provider_request_rejected'
+        assert c.store.account('account').pending is None
+        await generate(c, p, library, assets[0])
+        p.create_voice = original
+        await generate(c, p, library, assets[1])
+        assert p.operations == 2
+        c.close()
+    asyncio.run(run())
+
