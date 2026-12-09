@@ -5,6 +5,7 @@ from typing import Any, Mapping
 import httpx
 
 from .config import Settings
+from .elevenlabs_management import ElevenLabsManagement, provider_failure
 from .models import ModelSummary, SpeechResult, SubscriptionSummary, VoiceClone, VoiceSample, VoiceSettings
 from .providers import (
     DEFAULT_PROVIDER_ID,
@@ -48,6 +49,10 @@ class ElevenLabsProvider:
         return resolve_elevenlabs_key(self.settings, api_key_override)
 
     @property
+    def management(self):
+        return ElevenLabsManagement(self.settings)
+
+    @property
     def remix(self):
         from .elevenlabs_remix import ElevenLabsRemix
         return ElevenLabsRemix(self.settings)
@@ -74,20 +79,17 @@ class ElevenLabsProvider:
 
     async def get_subscription(self, api_key: str | None = None) -> SubscriptionSummary:
         resolved_api_key = self._resolve_api_key(api_key)
-        url = f"{self.settings.elevenlabs_api_base_url}/user/subscription"
-        headers = {"xi-api-key": resolved_api_key}
-        async with httpx.AsyncClient(timeout=30) as client:
+        payload = await self.management.request("GET", "/user/subscription", resolved_api_key)
+        # The extended subscription endpoint omits the operation maximum on
+        # current API versions; it is documented on /user.subscription.
+        if _optional_int_payload(payload.get("max_voice_add_edits")) is None:
             try:
-                response = await client.get(url, headers=headers)
-                response.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                raise ElevenLabsError(_public_error(exc.response), status_code=502) from exc
-            except httpx.RequestError as exc:
-                raise ElevenLabsError("Unable to reach the ElevenLabs API.", status_code=503) from exc
-
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ElevenLabsError("ElevenLabs returned an invalid subscription payload.")
+                user = await self.management.request("GET", "/user", resolved_api_key)
+            except ProviderError:
+                user = {}  # Preserve available quota fields; unknown stays unknown.
+            subscription = user.get("subscription")
+            if isinstance(subscription, dict):
+                payload = {**payload, "max_voice_add_edits": subscription.get("max_voice_add_edits")}
         return _subscription_from_payload(payload)
 
     async def list_models(self, api_key: str | None = None) -> list[ModelSummary]:
@@ -99,6 +101,9 @@ class ElevenLabsProvider:
                 response = await client.get(url, headers=headers)
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
+                failure = provider_failure(exc.response)
+                if failure.code != "provider_error":
+                    raise failure from exc
                 raise ElevenLabsError(_public_error(exc.response), status_code=502) from exc
             except httpx.RequestError as exc:
                 raise ElevenLabsError("Unable to reach the ElevenLabs API.", status_code=503) from exc
@@ -108,13 +113,13 @@ class ElevenLabsProvider:
             raise ElevenLabsError("ElevenLabs returned an invalid models payload.")
         return [_model_from_payload(item) for item in payload if _is_tts_model(item)]
 
-    async def create_voice(self, sample: VoiceSample, api_key: str | None = None) -> VoiceClone:
+    async def create_voice(self, sample: VoiceSample, api_key: str | None = None, *, management_marker: str | None = None) -> VoiceClone:
         resolved_api_key = self._resolve_api_key(api_key)
         url = f"{self.settings.elevenlabs_api_base_url}/voices/add"
         headers = {"xi-api-key": resolved_api_key}
         data = {
             "name": f"Local clone {sample.sha256[:12]}",
-            "description": "Created by the local voice-cloning app.",
+            "description": management_marker or "Created by the local voice-cloning app.",
             "remove_background_noise": "false",
         }
         files = [
@@ -128,6 +133,9 @@ class ElevenLabsProvider:
                 response = await client.post(url, headers=headers, data=data, files=files)
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
+                failure = provider_failure(exc.response)
+                if failure.code != "provider_error":
+                    raise failure from exc
                 raise ElevenLabsError(_public_error(exc.response), status_code=502) from exc
             except httpx.RequestError as exc:
                 raise ElevenLabsError("Unable to reach the ElevenLabs API.", status_code=503) from exc
@@ -167,6 +175,9 @@ class ElevenLabsProvider:
                 response = await client.post(url, headers=headers, params=params, json=payload)
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
+                failure = provider_failure(exc.response)
+                if failure.code != "provider_error":
+                    raise failure from exc
                 raise ElevenLabsError(_public_error(exc.response), status_code=502) from exc
             except httpx.RequestError as exc:
                 raise ElevenLabsError("Unable to reach the ElevenLabs API.", status_code=503) from exc
@@ -296,6 +307,11 @@ def _subscription_from_payload(payload: dict[str, Any]) -> SubscriptionSummary:
         can_extend_character_limit=bool(payload.get("can_extend_character_limit", False)),
         max_credit_limit_extension=_credit_limit_extension(payload.get("max_credit_limit_extension")),
         next_character_count_reset_unix=_optional_int_payload(payload.get("next_character_count_reset_unix")),
+        voice_slots_used=_optional_int_payload(payload.get("voice_slots_used")),
+        voice_limit=_optional_int_payload(payload.get("voice_limit")),
+        voice_add_edit_counter=_optional_int_payload(payload.get("voice_add_edit_counter")),
+        max_voice_add_edits=_optional_int_payload(payload.get("max_voice_add_edits")),
+        can_use_instant_voice_cloning=_optional_bool_payload(payload.get("can_use_instant_voice_cloning")),
     )
 
 
