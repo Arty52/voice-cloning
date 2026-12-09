@@ -100,7 +100,7 @@ class Settings:
     speech_jobs_dir: Path
     cors_allowed_origins: list[str]
     generated_audio_export_dir: Path | None = None
-    elevenlabs_voice_rotation_enabled: bool = False
+    elevenlabs_voice_rotation_enabled: bool = True
     database_url: str = ""
     speech_job_segment_gap_ms: int = 250
     max_upload_bytes: int = 10 * 1024 * 1024
@@ -162,7 +162,7 @@ class Settings:
             elevenlabs_api_base_url=os.getenv(
                 "ELEVENLABS_API_BASE_URL", "https://api.elevenlabs.io/v1"
             ).rstrip("/"),
-            elevenlabs_voice_rotation_enabled=_bool_env("ELEVENLABS_VOICE_ROTATION_ENABLED", False),
+            elevenlabs_voice_rotation_enabled=_bool_env("ELEVENLABS_VOICE_ROTATION_ENABLED", True),
             elevenlabs_model_id=os.getenv("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
             default_sample_path=default_sample,
             voice_assets_dir=voice_assets_dir,
