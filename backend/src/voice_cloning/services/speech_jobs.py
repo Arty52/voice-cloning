@@ -241,6 +241,7 @@ class SpeechJobService:
         segment = self._segment(job, segment_id)
         next_voice_id = (voice_id or segment.voice_id).strip()
         asset = self.voice_library.get_asset(next_voice_id)
+        next_source_fingerprint = source_fingerprint(self.voice_library, next_voice_id)
         updated_segment = replace(
             segment,
             voice_id=asset.id,
@@ -252,7 +253,7 @@ class SpeechJobService:
             error=None,
         )
         self._replace_segment(job_id, updated_segment)
-        self._update_job(job_id, status="pending", active_segment_id=None, error=None, usage_run_id=uuid4().hex, source_fingerprints={**job.source_fingerprints, next_voice_id: source_fingerprint(self.voice_library, next_voice_id)})
+        self._update_job(job_id, status="pending", active_segment_id=None, error=None, usage_run_id=uuid4().hex, source_fingerprints={**job.source_fingerprints, next_voice_id: next_source_fingerprint})
         next_job = self.get_job(job_id)
         self._tasks[job_id] = asyncio.create_task(
             self._run_segment_regeneration(
