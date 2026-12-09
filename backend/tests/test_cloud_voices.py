@@ -136,6 +136,7 @@ def test_lost_upload_response_is_reconciled_without_duplicate_clone(tmp_path):
         with pytest.raises(ProviderError):
             await generate(c, p, library, assets[0])
         assert p.operations == 1
+        assert c.store.account('account').operation_floor == 1
         await generate(c, p, library, assets[0])
         assert p.operations == 1
         c.close()
@@ -212,6 +213,7 @@ def test_failed_delete_keeps_local_assets_and_recovers_safely(tmp_path, ambiguou
             await generate(c, p, library, assets[1])
         assert error.value.code == ('voice_mutation_uncertain' if ambiguous else 'provider_permission')
         assert bool(c.store.account('account').pending) == ambiguous
+        assert c.store.account('account').operation_floor == 1
         assert library.get_sample(assets[0].id).content
         p.delete_voice = original
         await generate(c, p, library, assets[1])
@@ -315,5 +317,50 @@ def test_remix_promotion_does_not_require_instant_cloning_entitlement(tmp_path):
             await generate(c, p, library, assets[0])
         assert error.value.code == 'provider_permission'
         assert not p.deleted and not p.operations
+        c.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('operation', ['create', 'promotion'])
+def test_definitive_rejection_releases_only_its_operation_reservation(tmp_path, operation):
+    from voice_cloning.elevenlabs_remix import ElevenLabsRemix, RemixCandidate, account_fingerprint
+    from voice_cloning.voice_recipes import ProviderBinding
+    async def run():
+        c, p, library, assets = fixture(tmp_path)
+        subscription = p.get_subscription
+        async def limited(*args, **kwargs):
+            return replace(await subscription(*args, **kwargs), max_voice_add_edits=2)
+        p.get_subscription = limited
+        async def rejected(*args, **kwargs):
+            raise ProviderError('Invalid input', 422, code='provider_request_rejected')
+        if operation == 'create':
+            successful = p.create_voice
+            p.create_voice = rejected
+            async def attempt():
+                return await generate(c, p, library, assets[0])
+        else:
+            context = p.resolve_key(None)
+            remix = ElevenLabsRemix(p.settings, clock=lambda: 100)
+            remix.promote = rejected
+            p.remix = remix
+            candidate = RemixCandidate('candidate', b'audio', 'audio/mpeg', 1, account_fingerprint(context), 200)
+            async def successful(*args, **kwargs):
+                return ProviderBinding(voice_id='promoted', account_fingerprint=account_fingerprint(context))
+            async def attempt():
+                return await c.promote(p, candidate, 'Remix', 'A prompt', context)
+        for _ in range(3):
+            with pytest.raises(ProviderError) as error:
+                await attempt()
+            assert error.value.code == 'provider_request_rejected'
+            assert c.store.account('account').operation_floor == 0
+        c.close()
+        c = CloudVoiceCoordinator(p.settings, library, c.cache)
+        assert c.store.account('account').operation_floor == 0
+        if operation == 'create':
+            p.create_voice = successful
+        else:
+            p.remix.promote = successful
+        await attempt()
+        assert c.store.account('account').operation_floor == 1
         c.close()
     asyncio.run(run())

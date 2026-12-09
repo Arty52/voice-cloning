@@ -45,3 +45,18 @@ def test_atomic_write_failure_keeps_previous_state(tmp_path, monkeypatch):
     assert store.path.read_bytes() == original
     assert not list(tmp_path.glob("*.tmp"))
     store.close()
+
+
+def test_failed_initial_save_releases_claim_for_retry(tmp_path, monkeypatch):
+    store = CloudVoiceStore(tmp_path / 'registry.json')
+    with monkeypatch.context() as patch:
+        patch.setattr('voice_cloning.services.cloud_voice_store.os.replace', lambda *_: (_ for _ in ()).throw(OSError('disk full')))
+        with pytest.raises(RegistryError):
+            store.claim()
+    assert store._lock is None
+    replacement = CloudVoiceStore(store.path)
+    replacement.claim()
+    replacement.close()
+    store.claim()
+    assert store.path.exists()
+    store.close()
