@@ -95,3 +95,46 @@ def test_wav_segment_download_uses_matching_extension(tmp_path):
         response = client.get("/api/speech/jobs/job/segments/segment/result")
     assert response.headers["content-type"] == "audio/wav"
     assert 'filename="segment.wav"' in response.headers["content-disposition"]
+
+
+def test_job_submission_reports_changed_recipe_source_as_conflict(tmp_path):
+    from voice_cloning.api.routes.speech_jobs import create_speech_jobs_router
+    service, library, native, provider, a, b = fixture(tmp_path)
+    saved = asyncio.run(saved_voice(service, a, b))
+    library.resolve_asset_path(a).write_bytes(b'changed source')
+    renderer = service.renderer
+    jobs = SpeechJobService(renderer.settings, renderer.cache, library, recipe_renderer=renderer)
+    app = FastAPI()
+    app.include_router(create_speech_jobs_router(renderer.registry, jobs))
+    with TestClient(app) as client:
+        response = client.post('/api/speech/jobs', json={
+            'text': 'Hello', 'defaultVoiceId': saved.id,
+            'segments': [{'text': 'Hello', 'voiceId': saved.id, 'assignmentKind': 'default'}]})
+    assert response.status_code == 409
+    assert 'source changed' in response.json()['detail']
+    assert not jobs._jobs and not jobs._tasks and not provider.created_samples
+
+
+def test_rejected_recipe_regeneration_preserves_successful_segment(tmp_path):
+    from voice_cloning.providers import ProviderError
+    async def run():
+        service, library, native, provider, a, b = fixture(tmp_path)
+        saved = await saved_voice(service, a, b)
+        renderer = service.renderer
+        jobs = SpeechJobService(renderer.settings, renderer.cache, library,
+                                audio_processor=JoinAudio(), recipe_renderer=renderer)
+        job = await jobs.create_job(text='Hello', default_voice_id=saved.id, provider=provider,
+            model_id=None, segment_gap_ms=0, voice_settings=None, provider_key=None,
+            segments=(SpeechJobSegmentInput(text='Hello', voice_id=saved.id, assignment_kind='default'),))
+        await jobs._tasks[job.id]
+        before = jobs.get_job(job.id)
+        assert before.status == 'success'
+        segment = before.segments[0]
+        audio = jobs.segment_result_path(job.id, segment.id).read_bytes()
+        library.resolve_asset_path(a).write_bytes(b'changed source')
+        with pytest.raises(ProviderError, match='source changed'):
+            await jobs.regenerate_segment(job.id, segment.id, provider=provider, provider_key=None)
+        assert jobs.get_job(job.id) == before
+        assert not jobs._tasks
+        assert jobs.segment_result_path(job.id, segment.id).read_bytes() == audio
+    asyncio.run(run())

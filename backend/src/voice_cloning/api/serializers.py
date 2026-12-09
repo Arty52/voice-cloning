@@ -527,6 +527,9 @@ def speech_job_payload(job: SpeechJob) -> dict[str, object]:
         "activeSegmentId": job.active_segment_id,
         "resultSha256": job.result_sha256,
         "error": job.error,
+        "errorCode": job.error_code,
+        "errorVoiceId": job.error_voice_id,
+        "phase": job.phase,
         "createdAt": job.created_at,
         "updatedAt": job.updated_at,
     }

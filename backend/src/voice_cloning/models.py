@@ -394,3 +394,8 @@ class SpeechJob:
     active_segment_id: str | None = None
     result_sha256: str | None = None
     error: str | None = None
+    error_code: str | None = None
+    error_voice_id: str | None = None
+    phase: str | None = None
+    source_fingerprints: dict[str, str] = field(default_factory=dict)
+    usage_run_id: str | None = None
