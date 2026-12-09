@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { ApiRequestError } from "@/lib/api"
 import { usePlaybackOwner } from "@/hooks/use-playback-controller"
 import { DEFAULT_ACOUSTICS, type AcousticSettings } from "@/lib/voice-lab-acoustics"
 import { EMPTY_LAB_DRAFT, readVoiceLabDraft, storeVoiceLabDraft } from "@/lib/voice-lab-draft"
@@ -13,7 +14,9 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   const [storedJob, setJob] = useState<VoiceLabPreview | null>(null)
   const job = storedJob?.id === draft.jobId ? storedJob : null
   const [capabilities, setCapabilities] = useState<VoiceLabCapabilities | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setError] = useState<string | Error | null>(null)
+  const error = failure instanceof Error ? failure.message : failure
+  const errorCode = failure instanceof ApiRequestError ? failure.errorCode : job?.errorCode
   const [url, setUrl] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -69,7 +72,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     if (!active) return
     let disposed = false
     voiceLabApi.capabilities(providerKey).then(value => { if (!disposed) setCapabilities(value) })
-      .catch(caught => { if (!disposed) setError(message(caught)) })
+      .catch(caught => { if (!disposed) setError(asError(caught)) })
     return () => { disposed = true }
   }, [active, providerKey])
   useEffect(() => { if (!active) replaceSource(null) }, [active, replaceSource])
@@ -85,7 +88,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
         setJob(next)
         if (next.error) setError(next.error)
         if (next.status === "pending" || next.status === "running") timer = setTimeout(poll, 1000)
-      } catch (caught) { if (!disposed) { setJob(null); setError(message(caught)) } }
+      } catch (caught) { if (!disposed) { setJob(null); setError(asError(caught)) } }
     }
     void poll()
     return () => { disposed = true; clearTimeout(timer) }
@@ -98,7 +101,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
         if (abort.signal.aborted) return
         objectUrl = URL.createObjectURL(blob)
         setUrl(objectUrl)
-      }).catch(caught => { if (!abort.signal.aborted) setError(message(caught)) })
+      }).catch(caught => { if (!abort.signal.aborted) setError(asError(caught)) })
     }
     return () => { abort.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); replaceSource(null) }
   }, [candidateAudioUrl, providerKey, replaceSource])
@@ -140,7 +143,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
       if (requestId !== sequence.current) { void voiceLabApi.remove(next.id, providerKey).catch(() => {}); return }
       setJob(next)
       setDraft(current => ({ ...current, sourceVoiceId: sourceId, jobId: next.id, candidateId: "" }))
-    } catch (caught) { if (requestId === sequence.current) setError(message(caught)) }
+    } catch (caught) { if (requestId === sequence.current) setError(asError(caught)) }
     finally { if (requestId === sequence.current) setStarting(false) }
   }
   async function save() {
@@ -151,7 +154,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
       const voice = await voiceLabApi.save(job.id, { name: draft.name.trim(), candidateId: candidate.id,
         expectedFingerprint: job.fingerprint, acoustics: draft.acoustics }, providerKey)
       onSaved(voice); setSaved(voice)
-    } catch (caught) { setError(message(caught)) }
+    } catch (caught) { setError(asError(caught)) }
     finally { setSaving(false) }
   }
   function selectCandidate(id: string) {
@@ -162,7 +165,7 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
   function reset() { discard(); setDraft({ ...EMPTY_LAB_DRAFT, sourceVoiceId: sourceId }); setBypass(false); setError(null) }
   const available = engine === "qwen-mlx" ? capabilities?.local.ready : capabilities?.remix.available
   const unavailableReason = engine === "qwen-mlx" ? capabilities?.local.unavailableReason : capabilities?.remix.unavailableReason
-  return { draft, source, sourceId, engine, job, candidate, expired, capabilities, error, rendering, saving, saved, bypass, audition, playback,
+  return { draft, source, sourceId, engine, job, candidate, expired, capabilities, error, errorCode, rendering, saving, saved, bypass, audition, playback,
     canRender: Boolean(source && available && capabilities?.dspReady && draft.text.trim() && !rendering && !saving
       && (draft.mode !== "blend" || (draft.secondVoiceId && draft.secondVoiceId !== sourceId && !source.voiceDefinition && voices.some(voice => voice.id === draft.secondVoiceId && !voice.voiceDefinition)))
       && (draft.mode !== "remix" || (draft.prompt.trim().length >= 5 && draft.text.trim().length >= 100 && !source.voiceDefinition))), unavailableReason,
@@ -171,4 +174,4 @@ export function useVoiceLab({ active, voices, selectedVoiceId, providerKey, onSa
     activate: () => { if (audition) replaceSource(audition) },
   }
 }
-function message(caught: unknown) { return caught instanceof Error ? caught.message : "Unable to complete this Voice Lab action." }
+function asError(caught: unknown) { return caught instanceof Error ? caught : new Error("Unable to complete this Voice Lab action.") }

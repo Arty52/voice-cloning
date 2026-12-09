@@ -1,4 +1,4 @@
-import { providerHeaders } from "@/lib/api"
+import { ApiRequestError, providerHeaders } from "@/lib/api"
 import type { AcousticSettings } from "@/lib/voice-lab-acoustics"
 import type { VoiceDefinition } from "@/lib/voice-definition"
 import type { VoiceAsset } from "@/types"
@@ -32,7 +32,7 @@ async function request(path: string, key: string | null, init?: RequestInit) {
   const response = await fetch(path, { ...init, headers: { ...providerHeaders({ providerKey: key }), "Content-Type": "application/json" } })
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
-    throw new Error(typeof payload?.detail === "string" ? payload.detail : "Unable to complete the Voice Lab request.")
+    throw new ApiRequestError(typeof payload?.detail === "string" ? payload.detail : "Unable to complete the Voice Lab request.", typeof payload?.errorCode === "string" ? payload.errorCode : null)
   }
   return response
 }
