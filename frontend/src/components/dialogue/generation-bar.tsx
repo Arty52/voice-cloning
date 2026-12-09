@@ -15,6 +15,9 @@ export type GenerationBarProps = {
   isGenerating: boolean
   isRestoring?: boolean
   error?: string | null
+  errorTitle?: string | null
+  canResume?: boolean
+  onResume?: () => void
   revision?: ReturnType<typeof dialogueRevisionState>
   rowCount: number
   characterCount: number
@@ -23,7 +26,7 @@ export type GenerationBarProps = {
   onCancel: () => void
 }
 
-export function GenerationBar({ barRef, canCancel = true, canGenerate, canRegenerateAll, isDialogue, isGenerating, isRestoring, error, revision, rowCount, characterCount, pendingStatus, onRegenerateAll, onCancel }: GenerationBarProps) {
+export function GenerationBar({ barRef, canCancel = true, canGenerate, canRegenerateAll, isDialogue, isGenerating, isRestoring, error, errorTitle, canResume, onResume, revision, rowCount, characterCount, pendingStatus, onRegenerateAll, onCancel }: GenerationBarProps) {
   const regenerateLabel = isDialogue ? "Regenerate All" : "Retry"
   const regenerateDisabled = Boolean(!canRegenerateAll || isGenerating || isRestoring)
   const changedCount = revision?.changedIds.length ?? 0
@@ -38,9 +41,11 @@ export function GenerationBar({ barRef, canCancel = true, canGenerate, canRegene
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 text-sm" aria-live="polite" role="status">
           {isGenerating && !isRestoring ? <p className="font-medium">{pendingStatus?.title ?? "Generating Speech"}{pendingStatus?.segments.length ? ` · ${completed}/${pendingStatus.segments.length} Rows` : ""}</p> : null}
+          {errorTitle && error && !isGenerating ? <p className="font-medium">{errorTitle}</p> : null}
           <p className={error && !isGenerating ? "text-destructive" : "text-muted-foreground"}>{detail}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {canResume && onResume ? <Button disabled={isGenerating || isRestoring} onClick={onResume} type="button" variant="secondary">Resume Generation</Button> : null}
           <Button className="flex-1 sm:flex-none" disabled={!canGenerate || isGenerating || isRestoring} type="submit">
             {isGenerating ? <Loading aria-hidden="true" size="sm" /> : <Sparkles aria-hidden="true" />}
             {isRestoring ? "Restoring…" : isGenerating ? "Generating..." : primaryLabel}

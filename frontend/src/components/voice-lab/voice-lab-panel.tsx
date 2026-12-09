@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Slider } from "@/components/ui/slider"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { cloudVoiceIssueTitle } from "@/lib/cloud-voice-status"
 import { useVoiceLab } from "@/hooks/use-voice-lab"
 import type { VoiceAsset } from "@/types"
 import { AcousticControls } from "./acoustic-controls"
@@ -37,7 +38,7 @@ export function VoiceLabWorkspace({ lab, voices, onGenerate }: {
         : lab.draft.mode === "remix" ? "Describe a change to an eligible ElevenLabs voice, then choose a candidate. Rendering uses provider credits; saving adds the chosen voice to that account."
         : "Start with a voice you already have and shape its acoustic character."}</FieldDescription>
     </Field></FieldGroup>
-    {lab.error && <Alert role="alert"><AlertTitle>Voice Lab Needs Attention</AlertTitle><AlertDescription>{lab.error}</AlertDescription></Alert>}
+    {lab.error && <Alert role="alert"><AlertTitle>{cloudVoiceIssueTitle(lab.errorCode) ?? "Voice Lab Needs Attention"}</AlertTitle><AlertDescription>{lab.error}</AlertDescription></Alert>}
     {lab.unavailableReason && <Alert><AlertTitle>Engine Unavailable</AlertTitle><AlertDescription>{lab.unavailableReason}</AlertDescription></Alert>}
     {lab.capabilities && !lab.capabilities.dspReady && <Alert><AlertTitle>Acoustic Processing Unavailable</AlertTitle><AlertDescription>Start the native Voice Lab worker with its acoustic processor to render and save voices.</AlertDescription></Alert>}
     <div className="grid gap-4 xl:grid-cols-2">

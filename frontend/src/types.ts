@@ -109,7 +109,10 @@ export type VoicePreset = {
   description: string
 }
 
+export type CloudRetention = "normal" | "prefer" | "never"
+
 export type VoiceAsset = {
+  cloudRetention?: CloudRetention
   voiceDefinition?: VoiceDefinition | null
   id: string
   name: string
@@ -414,6 +417,9 @@ export type SpeechJobSegment = {
 }
 
 export type SpeechJob = {
+  phase?: string | null
+  errorCode?: string | null
+  errorVoiceId?: string | null
   providerId?: string | null
   modelId?: string | null
   id: string
@@ -456,6 +462,11 @@ export type GenerationPendingStatus = {
 }
 
 export type SubscriptionResponse = {
+  voiceSlotsUsed?: number | null
+  voiceLimit?: number | null
+  voiceAddEditCounter?: number | null
+  maxVoiceAddEdits?: number | null
+  canUseInstantVoiceCloning?: boolean | null
   available: boolean
   error: string | null
   tier: string

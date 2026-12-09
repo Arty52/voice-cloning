@@ -112,7 +112,7 @@ async def generate_speech(
             except ProviderError as exc:
                 raise SpeechServiceError(str(exc), exc.status_code, exc.code) from exc
             cached_voice = voice_cache.set(sample, clone, namespace=key_context.cache_namespace)
-    
+
         try:
             speech = await await_or_cancel_on_disconnect(
                 is_disconnected,

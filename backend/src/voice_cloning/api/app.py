@@ -78,7 +78,11 @@ def create_app(
         media_source_service=resolved_sample_processing_media_sources,
         job_session_factory=database_session_factory,
     )
-    rotation = CloudVoiceCoordinator(resolved_settings, resolved_library, resolved_cache) if resolved_settings.elevenlabs_voice_rotation_enabled else None
+    rotation_enabled = resolved_settings.elevenlabs_voice_rotation_enabled and any(
+        hasattr(resolved_provider_registry.get(descriptor.id), "management")
+        for descriptor in resolved_provider_registry.descriptors()
+    )
+    rotation = CloudVoiceCoordinator(resolved_settings, resolved_library, resolved_cache) if rotation_enabled else None
     resolved_voice_lab = voice_lab_service or VoiceLabService(RecipeRenderer(
         resolved_settings, resolved_library, resolved_cache, resolved_provider_registry, VoiceLabClient(resolved_settings), rotation=rotation))
 

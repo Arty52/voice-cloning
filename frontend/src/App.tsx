@@ -118,6 +118,9 @@ function AppContents() {
     setText,
     speech,
     speechError,
+    speechErrorTitle,
+    canResumeSpeech,
+    resumeSpeechGeneration,
     speechStatus,
     text,
     textRef,
@@ -277,6 +280,7 @@ function AppContents() {
             isUpdatingVoice={voiceLibrary.isUpdatingVoice}
             onDeleteRequest={requestDeleteVoice}
             onRenameRequest={voiceLibrary.requestRename}
+            onRetentionChange={(voice, cloudRetention) => void voiceLibrary.updateVoice(voice, { cloudRetention })}
             onSaveVoiceTuningRequest={requestSaveVoiceTuningDraft}
             onSelectVoice={voiceLibrary.setSelectedVoiceId}
             onSetDefault={(voice) => void voiceLibrary.setDefault(voice.id)}
@@ -312,6 +316,9 @@ function AppContents() {
               isRestoring: isDialogueConnecting,
               pendingStatus: generationPendingStatus,
               error: speechError,
+              errorTitle: speechErrorTitle,
+              canResume: canResumeSpeech,
+              onResume: () => void resumeSpeechGeneration(),
             }}
             sourceExpanded={sourceExpanded}
             onSourceExpandedChange={setSourceExpanded}

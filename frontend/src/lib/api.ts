@@ -1,5 +1,6 @@
 import type { VoiceDefinition } from "@/lib/voice-definition"
 import type {
+  CloudRetention,
   ModelOption,
   ModelsResponse,
   ProvidersResponse,
@@ -36,6 +37,7 @@ export type AddVoiceOptions = {
 }
 
 export type VoiceUpdate = {
+  cloudRetention?: CloudRetention
   name?: string
   providerId?: string
   voicePresetId?: VoicePresetId
@@ -287,7 +289,7 @@ export async function deleteSampleProcessingSource(sourceId: string) {
     method: "DELETE",
   })
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw await readApiError(response)
   }
 }
 
@@ -305,7 +307,7 @@ export function sampleProcessingSourceMediaUrl(sourceId: string) {
 
 export async function fetchTranscriptionEngines(): Promise<import("@/types").TranscriptionEnginesResponse> {
   const response = await fetch("/api/transcription/engines")
-  if (!response.ok) throw new Error(await readError(response))
+  if (!response.ok) throw await readApiError(response)
   return response.json()
 }
 
@@ -500,7 +502,7 @@ export async function createSpeech({
     return { status: "canceled" }
   }
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw await readApiError(response)
   }
 
   const blob = await response.blob()
@@ -563,6 +565,12 @@ export async function createSpeechJob({
 
 export async function fetchSpeechJob(jobId: string) {
   return fetchJson<SpeechJobResponse>(`/api/speech/jobs/${encodeURIComponent(jobId)}`)
+}
+
+export async function resumeSpeechJob(jobId: string, providerKey: string | null) {
+  return fetchJson<SpeechJobResponse>(`/api/speech/jobs/${encodeURIComponent(jobId)}/resume`, {
+    method: "POST", ...providerRequestInit({ providerKey }),
+  })
 }
 
 export async function cancelSpeechJob(jobId: string) {
@@ -641,21 +649,27 @@ function providerUrl(url: string, options?: ProviderRequestOptions) {
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   if (!response.ok) {
-    throw new Error(await readError(response))
+    throw await readApiError(response)
   }
   return (await response.json()) as T
 }
 
-async function readError(response: Response) {
-  const contentType = response.headers.get("content-type") || ""
-  if (contentType.includes("application/json")) {
-    const payload = (await response.json()) as { detail?: unknown }
-    if (typeof payload.detail === "string") {
-      return payload.detail
-    }
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly errorCode: string | null = null) {
+    super(message)
+    this.name = "ApiRequestError"
   }
+}
+
+async function readApiError(response: Response) {
   const text = await response.text()
-  return text || `Request failed with status ${response.status}.`
+  try {
+    const payload = JSON.parse(text) as { detail?: unknown; errorCode?: unknown }
+    if (typeof payload.detail === "string") {
+      return new ApiRequestError(payload.detail, typeof payload.errorCode === "string" ? payload.errorCode : null)
+    }
+  } catch { /* Non-JSON provider/local errors retain their readable message. */ }
+  return new ApiRequestError(text || `Request failed with status ${response.status}.`)
 }
 
 function parseNullableInt(value: string | null) {

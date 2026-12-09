@@ -125,6 +125,7 @@ The Docker build uses CPU-only PyTorch, Torchaudio, and TorchCodec wheels when `
 
 ## Documentation
 
+- [Automatic Cloud Voice Rotation](docs/VOICE_ROTATION.md)
 - [Voice Lab: Shape, Blend, And Remix](docs/VOICE_LAB.md)
 
 - [Usage Guide](docs/USAGE.md): setup, key permissions, privacy model, cost notes, recording, and long-upload workflows.

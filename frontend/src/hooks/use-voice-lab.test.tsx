@@ -3,6 +3,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest"
 import { useVoiceLab } from "./use-voice-lab"
 import { useVoiceLibrary } from "./use-voice-library"
 import { voiceLabApi, type VoiceLabPreview } from "@/lib/voice-lab-api"
+import { ApiRequestError } from "@/lib/api"
 import { DEFAULT_ACOUSTICS } from "@/lib/voice-lab-acoustics"
 import { EMPTY_LAB_DRAFT, VOICE_LAB_DRAFT_KEY, readVoiceLabDraft } from "@/lib/voice-lab-draft"
 import type { VoiceAsset } from "@/types"
@@ -189,4 +190,15 @@ it("omits the remembered blend partner when rendering Shape or Remix", async () 
   act(() => result.current.selectMode("blend"))
   await act(() => result.current.render())
   expect(voiceLabApi.start).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "blend", secondVoiceId: "second" }), "private-key")
+})
+
+
+it("preserves separate verification failures when saving a remix", async () => {
+  vi.mocked(voiceLabApi.save).mockRejectedValue(new ApiRequestError("Verify the source.", "voice_verification_required"))
+  const { result } = renderHook(() => useVoiceLab(options))
+  await act(() => result.current.render())
+  act(() => result.current.setName("New"))
+  await act(() => result.current.save())
+  expect(result.current.errorCode).toBe("voice_verification_required")
+  expect(result.current.error).toBe("Verify the source.")
 })

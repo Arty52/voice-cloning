@@ -80,3 +80,11 @@ describe("generation bar", () => {
   })
 
 })
+
+it("offers resume separately from a verification issue", async () => {
+  const onResume = vi.fn()
+  renderBar({ error: "Complete verification, then resume.", errorTitle: "Verification Required", canResume: true, onResume })
+  expect(screen.getByText("Verification Required")).toBeVisible()
+  await userEvent.click(screen.getByRole("button", { name: "Resume Generation" }))
+  expect(onResume).toHaveBeenCalledOnce()
+})

@@ -134,4 +134,3 @@ class CloudVoiceStore:
         if self._lock is not None:
             self._lock.close()
             self._lock = None
-

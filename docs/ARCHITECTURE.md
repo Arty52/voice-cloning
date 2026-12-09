@@ -69,3 +69,10 @@ Voice Clone Lab is a small local app, but changes should still keep clear bounda
 Use [ADDING_PROVIDER.md](ADDING_PROVIDER.md) for the contributor checklist. A provider addition should generally be an adapter, registry wiring, tests, and docs. Do not spread provider-specific request payloads, tuning semantics, or secret handling into route handlers or frontend components.
 
 Providers may expose their own tuning preset ids and values, but semantic voice preset assignments stay provider-independent. When a provider has an equivalent preset, map it with `voicePresetId` instead of teaching frontend code to understand that provider's preset naming.
+
+
+## Cloud Voice Residency
+
+`CloudVoiceCoordinator` owns account queues, active-call leases, quota preparation, and mutation reconciliation. `CloudVoiceStore` persists ownership and operation journals independently of the disposable clone cache, while `cloud_voice_policy` ranks only eligible source-backed clones. The ElevenLabs management adapter owns account identity, inventory pagination, deletion, and provider error classification. Local voice IDs and sample hashes remain the stable identity; provider IDs are replaceable residency.
+
+Speech scheduling groups pending segments by effective source identity and preserves canonical order for final assembly. Job persistence includes source fingerprints, a stable usage-run ID, and distinct cloud error codes. Resume validates retained audio and unfinished sources before any provider call. FastAPI routes only expose the service operations; frontend hooks own recovery and request keys, and the retention/status components remain presentational. See [Automatic Cloud Voice Rotation](VOICE_ROTATION.md) for policy and recovery behavior.

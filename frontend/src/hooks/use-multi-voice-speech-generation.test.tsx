@@ -448,7 +448,7 @@ describe("useMultiVoiceSpeechGeneration", () => {
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true)
   })
 
-  it.each(["error", "canceled", "interrupted"] as const)("drops reconciled %s jobs from active recovery", async (status) => {
+  it.each(["error", "canceled", "interrupted"] as const)("retains reconciled %s jobs for explicit resume", async (status) => {
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => String(input).endsWith("/result") ? okAudio() : okJson({ job: dialogueSuccessJob })))
     const persistGeneratedAudio = vi.fn(async () => generatedResult)
     const first = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
@@ -459,15 +459,15 @@ describe("useMultiVoiceSpeechGeneration", () => {
     const next = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
     await act(async () => { await next.result.current.restoreRecovery({ active, successful: null, resultId: null }, [provider], []) })
     expect(next.result.current.jobDialogueId).toBe("script")
-    expect(next.result.current.recovery.active).toBeNull()
+    expect(next.result.current.recovery.active?.jobId).toBe(active.jobId)
     expect(next.result.current.error).toBeTruthy()
     const saved = next.result.current.recovery
     next.unmount()
     vi.mocked(fetch).mockClear()
     const reopened = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
     await act(async () => { await reopened.result.current.restoreRecovery(saved, [provider], []) })
-    expect(fetch).not.toHaveBeenCalled()
-    expect(reopened.result.current.status).toBe("idle")
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(reopened.result.current.status).toBe(status === "canceled" ? "canceled" : "error")
   })
 
   it.each(["successful", "active"] as const)("does not recreate explicitly deleted %s recordings", async (reference) => {
@@ -1273,4 +1273,27 @@ describe("useMultiVoiceSpeechGeneration", () => {
     expect(result.current.resultUrl).toBe("/api/speech/jobs/job-1/result")
     expect(persistGeneratedAudio).toHaveBeenCalledTimes(1)
   })
+})
+
+it("restores a blocked job and resumes with the current key without starting a new job", async () => {
+  const blocked = { ...runningJob, status: "error", error: "Verify this voice.", errorCode: "voice_verification_required" }
+  vi.stubGlobal("fetch", vi.fn(() => okJson({ job: blocked })))
+  const persistGeneratedAudio = vi.fn(async () => generatedResult)
+  const first = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
+  await act(async () => { await first.result.current.generateSpeech(generationInput({ dialogueId: "script", scriptSnapshot: dialogueScriptSnapshot })) })
+  expect(first.result.current.canResume).toBe(true)
+  const recovery = first.result.current.recovery
+  expect(recovery.active?.jobId).toBe(runningJob.id)
+  first.unmount()
+  const next = renderHook(() => useMultiVoiceSpeechGeneration({ persistGeneratedAudio }))
+  await act(async () => { await next.result.current.restoreRecovery(recovery, [provider], []) })
+  expect(next.result.current.canResume).toBe(true)
+  vi.mocked(fetch).mockImplementation(input => String(input).endsWith("/result") ? okAudio() : okJson({ job: successJob }))
+  vi.mocked(fetch).mockClear()
+  await act(async () => { await next.result.current.resumeGeneration("current-key") })
+  expect(vi.mocked(fetch).mock.calls[0]).toEqual([`/api/speech/jobs/${runningJob.id}/resume`, {
+    method: "POST", headers: { "X-Voice-Provider-Key": "current-key" },
+  }])
+  expect(next.result.current.status).toBe("success")
+  expect(persistGeneratedAudio).toHaveBeenCalledOnce()
 })

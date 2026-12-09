@@ -1,3 +1,4 @@
+import { cloudVoiceIssueTitle } from "@/lib/cloud-voice-status"
 import { isLocalVoice } from "@/lib/voice-definition"
 import { useSubtitleImport } from "@/hooks/use-subtitle-import"
 import { copySubtitleTiming } from "@/lib/subtitle-timing"
@@ -230,6 +231,12 @@ export function useVoiceStudioController() {
   const dialogueSpeechSegmentCount =
     isDialogueMode && !dialogue.segmentBuild.error ? dialogue.segmentBuild.segments.length : null
   const isSpeechGenerating = speech.isGenerating || multiVoiceSpeech.isGenerating
+  const wasGenerating = useRef(false)
+  const refreshQuota = metadata.loadSubscription
+  useEffect(() => {
+    if (wasGenerating.current && !isSpeechGenerating) void refreshQuota()
+    wasGenerating.current = isSpeechGenerating
+  }, [isSpeechGenerating, refreshQuota])
   const isMultiVoiceGenerationMode = latestGenerationMode !== "single"
   const activeSpeechStatus = isMultiVoiceGenerationMode ? requestStatusFromMultiVoiceStatus(multiVoiceSpeech.status) : speech.status
   const activeSpeechError = isMultiVoiceGenerationMode ? multiVoiceSpeech.error : speech.error
@@ -493,6 +500,11 @@ export function useVoiceStudioController() {
         onConfirm: importSource,
       })
     } else importSource()
+  }
+
+  async function resumeSpeechGeneration() {
+    const result = await multiVoiceSpeech.resumeGeneration(providerKeys.activeProviderKey)
+    if (result) setLatestGeneratedAudioId(result.id)
   }
 
   async function reviseDialogueRows(ids: string[], voiceSettings?: VoiceTuningValues) {
@@ -944,6 +956,9 @@ export function useVoiceStudioController() {
     scriptRestoreWarning: !isSelectedUserTuningPresetAvailable ? "The saved tuning preset is unavailable. Select a preset or adjust tuning before generating." : scriptRestoreWarning,
     speech,
     speechError: activeSpeechError,
+    speechErrorTitle: cloudVoiceIssueTitle(isMultiVoiceGenerationMode ? multiVoiceSpeech.job?.errorCode : speech.errorCode),
+    canResumeSpeech: isMultiVoiceGenerationMode && multiVoiceSpeech.canResume && (!isDialogueMode || multiVoiceSpeech.jobDialogueId === dialogue.identity),
+    resumeSpeechGeneration,
     speechStatus: activeSpeechStatus,
     text,
     textRef,
@@ -1090,14 +1105,15 @@ function buildGenerationPendingStatus({
     segments.find((segment) => segment.status === "running") ??
     null
   const activeSegmentId = job?.activeSegmentId ?? activeSegment?.id ?? null
-  const title = latestGenerationMode === "dialogue" ? "Generating Dialogue" : "Generating Assigned Speech"
+  const waiting = job?.phase === "waiting_for_account"
+  const title = waiting ? "Waiting For Account" : latestGenerationMode === "dialogue" ? "Generating Dialogue" : "Generating Assigned Speech"
   const description =
     latestGenerationMode === "dialogue"
       ? "Rendering dialogue rows into a combined audio result."
       : "Rendering assigned text ranges into a combined audio result."
 
   return {
-    activeDetail: activeSegment ? `Segment ${activeSegment.index + 1}: ${activeSegment.voiceName}` : null,
+    activeDetail: waiting ? "Another job is using this ElevenLabs account. You can cancel while waiting." : activeSegment ? `Segment ${activeSegment.index + 1}: ${activeSegment.voiceName}` : null,
     description,
     elapsedMs: multiVoiceElapsedMs,
     meta: segments.length > 0 ? [`${formatNumber(segments.length)} Segments`] : ["Preparing Job"],
@@ -1110,7 +1126,7 @@ function buildGenerationPendingStatus({
       status: segment.status,
       voiceName: segment.voiceName,
     })),
-    statusLabel: multiVoiceStatus === "starting" ? "Starting" : "Running",
+    statusLabel: waiting ? "Queued" : multiVoiceStatus === "starting" ? "Starting" : "Running",
     title,
   }
 }

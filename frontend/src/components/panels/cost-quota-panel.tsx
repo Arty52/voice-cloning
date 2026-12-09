@@ -171,6 +171,11 @@ export function CostQuotaPanel({
           </div>
         </div>
 
+        <div className="grid gap-3 text-xs sm:grid-cols-2">
+          <div><div className="font-medium">Voice Slots</div><p className="mt-1 font-mono">{subscription?.voiceSlotsUsed != null && subscription.voiceLimit != null ? `${subscription.voiceSlotsUsed} / ${subscription.voiceLimit}` : "Unknown"}</p><p className="mt-1 text-muted-foreground">Includes cloud voices outside Studio.</p></div>
+          <div><div className="font-medium">Voice Operations</div><p className="mt-1 font-mono">{subscription?.voiceAddEditCounter != null && subscription.maxVoiceAddEdits != null ? `${subscription.voiceAddEditCounter} / ${subscription.maxVoiceAddEdits}` : "Unknown"}</p><p className="mt-1 text-muted-foreground">Creating clones uses a separate allowance from speech credits.</p></div>
+        </div>
+
         {modelError ? <div className="text-sm text-muted-foreground">Model metadata unavailable: {modelError}</div> : null}
 
         {result?.requestId ? <div className="font-mono text-xs text-muted-foreground">Request {result.requestId}</div> : null}
