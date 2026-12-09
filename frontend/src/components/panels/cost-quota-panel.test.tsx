@@ -21,3 +21,18 @@ it("shows synthesis usage independently of total recording characters", () => {
   expect(screen.getByText("8")).toBeVisible()
   expect(screen.queryByText("1,600")).not.toBeInTheDocument()
 })
+
+it("shows voice limits separately and preserves unknown limits", () => {
+  const props = { characterCount: 1, estimatedCredits: 1, hasModelRate: false, isExpanded: true, isGenerating: false,
+    modelError: null, modelStatus: "success" as const, models: [], onModelChange: vi.fn(), onRefresh: vi.fn(), onToggleExpanded: vi.fn(),
+    providerLinks: [], result: null, selectedModel: null, selectedModelId: "", subscriptionError: null, subscriptionStatus: "success" as const }
+  const view = render(<CostQuotaPanel {...props} subscription={null} />)
+  expect(screen.getByText("Voice Slots")).toBeVisible()
+  expect(screen.getByText("Voice Operations")).toBeVisible()
+  expect(screen.getAllByText("Unknown")).toHaveLength(2)
+  view.rerender(<CostQuotaPanel {...props} subscription={{ available: true, error: null, tier: "starter", status: "active", characterCount: 0,
+    characterLimit: 1000, remainingCharacters: 1000, canExtendCharacterLimit: false, maxCreditLimitExtension: null, nextCharacterCountResetUnix: null,
+    voiceSlotsUsed: 10, voiceLimit: 10, voiceAddEditCounter: 60, maxVoiceAddEdits: 65 }} />)
+  expect(screen.getByText("10 / 10")).toBeVisible()
+  expect(screen.getByText("60 / 65")).toBeVisible()
+})

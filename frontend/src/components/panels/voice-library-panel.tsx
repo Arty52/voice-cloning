@@ -1,3 +1,5 @@
+import { CloudRetentionControl, CLOUD_RETENTION_LABELS } from "@/components/cloud-retention-control"
+import type { CloudRetention } from "@/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { isLocalVoice } from "@/lib/voice-definition"
 import { useMemo, useState } from "react"
@@ -61,6 +63,7 @@ type VoiceLibraryPanelProps = {
   isProviderTuningLoading: boolean
   isSettingDefault: boolean
   isUpdatingVoice: boolean
+  onRetentionChange?: (voice: VoiceAsset, value: CloudRetention) => void
   onDeleteRequest: (voice: VoiceAsset) => void
   onRenameRequest: (voice: VoiceAsset) => void
   onSaveVoiceTuningRequest: (request: VoiceTuningSaveRequest) => void
@@ -93,6 +96,7 @@ export function VoiceLibraryPanel({
   isProviderTuningLoading,
   isSettingDefault,
   isUpdatingVoice,
+  onRetentionChange,
   onDeleteRequest,
   onRenameRequest,
   onSaveVoiceTuningRequest,
@@ -191,6 +195,7 @@ export function VoiceLibraryPanel({
                       <Badge className="shrink-0 px-1.5 py-0.5" variant="secondary">
                         {voice.voiceDefinition ? (isLocalVoice(voice) ? "Local Qwen" : "ElevenLabs Recipe") : voicePresetLabel(voicePresets, voice.voicePresetId)}
                       </Badge>
+                      {voice.cloudRetention && voice.cloudRetention !== "normal" && !isLocalVoice(voice) ? <Badge variant="secondary">{CLOUD_RETENTION_LABELS[voice.cloudRetention]}</Badge> : null}
                       <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{voice.filePath}</span>
                     </span>
                   </span>
@@ -233,6 +238,9 @@ export function VoiceLibraryPanel({
               {isSelected ? (
                 <div className="flex flex-col gap-3 px-2 pb-2 pt-1">
                   <Separator className="bg-border/70" />
+                  {onRetentionChange && !isLocalVoice(voice) ? <CloudRetentionControl value={voice.cloudRetention ?? "normal"}
+                    disabled={isUpdatingVoice} permanentlyProtected={Boolean(voice.voiceDefinition?.providerBinding)}
+                    onChange={value => onRetentionChange(voice, value)} /> : null}
                   {playback.previewSources.get(voice.id) ? (
                     <PlaybackControls
                       ariaLabel={`Voice sample preview for ${voice.name}`}
