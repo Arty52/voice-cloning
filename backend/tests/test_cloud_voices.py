@@ -364,3 +364,57 @@ def test_definitive_rejection_releases_only_its_operation_reservation(tmp_path, 
         assert c.store.account('account').operation_floor == 1
         c.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("operation", ["create", "delete", "promotion"])
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_cancelled_mutation_persists_definitive_failure_before_releasing_account(tmp_path, operation, ambiguous):
+    from voice_cloning.elevenlabs_remix import ElevenLabsRemix, RemixCandidate, account_fingerprint
+
+    async def run():
+        c, p, library, assets = fixture(tmp_path, limit=1 if operation == "delete" else 2)
+        await generate(c, p, library, assets[0])
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def rejected(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            raise ProviderError("Rejected mutation", 503 if ambiguous else 422)
+
+        if operation == "promotion":
+            context = p.resolve_key(None)
+            p.remix = ElevenLabsRemix(p.settings, clock=lambda: 100)
+            p.remix.promote = rejected
+            candidate = RemixCandidate("candidate", b"audio", "audio/mpeg", 1, account_fingerprint(context), 200)
+            request = c.promote(p, candidate, "Remix", "A prompt", context)
+        else:
+            setattr(p, "delete_voice" if operation == "delete" else "create_voice", rejected)
+            request = generate(c, p, library, assets[1])
+
+        task = asyncio.create_task(request)
+        await entered.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        account = c.store.account("account")
+        assert bool(account.pending) == ambiguous
+        assert account.operation_floor == (2 if ambiguous and operation != "delete" else 1)
+        c.close()
+        c = CloudVoiceCoordinator(p.settings, library, c.cache)
+        assert bool(c.store.account("account").pending) == ambiguous
+        if ambiguous:
+            with pytest.raises(ProviderError) as error:
+                await generate(c, p, library, assets[0])
+            assert error.value.code == "voice_mutation_uncertain"
+        else:
+            await generate(c, p, library, assets[0])
+        assert not p.deleted and p.operations == 1
+        c.close()
+
+    asyncio.run(run())
