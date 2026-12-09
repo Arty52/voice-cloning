@@ -5439,6 +5439,11 @@ def test_subscription_endpoint_returns_sanitized_quota(tmp_path: Path) -> None:
         "canExtendCharacterLimit": True,
         "maxCreditLimitExtension": 10000,
         "nextCharacterCountResetUnix": 1770000000,
+        "voiceSlotsUsed": None,
+        "voiceLimit": None,
+        "voiceAddEditCounter": None,
+        "maxVoiceAddEdits": None,
+        "canUseInstantVoiceCloning": None,
     }
     assert "openInvoices" not in payload
     assert "xiApiKey" not in payload

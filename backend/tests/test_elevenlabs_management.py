@@ -42,3 +42,16 @@ def test_get_missing_voice_and_delete_acknowledgment():
     assert asyncio.run(client.get_voice("missing", "key")) is None
     with pytest.raises(ProviderError, match="confirm"):
         asyncio.run(client.delete_voice("missing", "key"))
+
+
+def test_subscription_preserves_unknown_limits():
+    from voice_cloning.elevenlabs_client import _subscription_from_payload
+    from voice_cloning.api.serializers import subscription_payload
+    unknown = _subscription_from_payload({})
+    assert unknown.voice_limit is None
+    assert unknown.max_voice_add_edits is None
+    summary = _subscription_from_payload({"voice_slots_used": 10, "voice_limit": 10, "voice_add_edit_counter": 60, "max_voice_add_edits": 65, "can_use_instant_voice_cloning": True})
+    payload = subscription_payload(summary)
+    assert payload["voiceSlotsUsed"] == payload["voiceLimit"] == 10
+    assert payload["voiceAddEditCounter"] == 60
+    assert payload["maxVoiceAddEdits"] == 65

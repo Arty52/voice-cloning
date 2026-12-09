@@ -201,6 +201,11 @@ def subscription_payload(summary: SubscriptionSummary) -> dict[str, object]:
         "canExtendCharacterLimit": summary.can_extend_character_limit,
         "maxCreditLimitExtension": summary.max_credit_limit_extension,
         "nextCharacterCountResetUnix": summary.next_character_count_reset_unix,
+        "voiceSlotsUsed": summary.voice_slots_used,
+        "voiceLimit": summary.voice_limit,
+        "voiceAddEditCounter": summary.voice_add_edit_counter,
+        "maxVoiceAddEdits": summary.max_voice_add_edits,
+        "canUseInstantVoiceCloning": summary.can_use_instant_voice_cloning,
     }
 
 

@@ -107,6 +107,11 @@ class SubscriptionSummary:
     can_extend_character_limit: bool
     max_credit_limit_extension: int | str | None
     next_character_count_reset_unix: int | None
+    voice_slots_used: int | None = None
+    voice_limit: int | None = None
+    voice_add_edit_counter: int | None = None
+    max_voice_add_edits: int | None = None
+    can_use_instant_voice_cloning: bool | None = None
 
 
 @dataclass(frozen=True)
