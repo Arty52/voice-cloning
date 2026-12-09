@@ -54,6 +54,7 @@ class AccountVoices(BaseModel):
     model_config = ConfigDict(extra="forbid")
     voices: dict[str, CloudVoice] = Field(default_factory=dict)
     pending: PendingMutation | None = None
+    promotions: dict[str, str] = Field(default_factory=dict)
     operation_floor: int = 0
     operation_reset: int | None = None
 
