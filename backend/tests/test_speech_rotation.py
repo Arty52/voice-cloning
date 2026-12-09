@@ -129,3 +129,29 @@ def test_job_recovery_fields_survive_persistence_payload(tmp_path):
         assert restored == job
         c.close()
     asyncio.run(run())
+
+
+def test_shutdown_drains_active_generation_before_releasing_registry(tmp_path):
+    async def run():
+        c, p, _, assets, jobs, _ = setup(tmp_path, 1, 1)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = p.create_speech
+        async def slow(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            return await original(*args, **kwargs)
+        p.create_speech = slow
+        job = await jobs.create_job(text="Hello", default_voice_id=assets[0].id, provider=p,
+            model_id=None, segment_gap_ms=0, voice_settings=None, provider_key=None,
+            segments=(SpeechJobSegmentInput(text="Hello", voice_id=assets[0].id, assignment_kind="assigned"),))
+        await entered.wait()
+        closing = asyncio.create_task(jobs.close())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not closing.done() and c.active
+        release.set()
+        await closing
+        assert not jobs._tasks and not c.active
+        assert jobs.get_job(job.id).status == "canceled"
+        c.close()
+    asyncio.run(run())

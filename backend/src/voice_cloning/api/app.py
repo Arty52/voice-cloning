@@ -107,6 +107,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app):
         yield
+        await resolved_speech_jobs.close()
         await resolved_voice_lab.close()
         if rotation:
             rotation.close()
