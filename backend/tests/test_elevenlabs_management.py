@@ -38,7 +38,7 @@ def test_incomplete_inventory_fails_closed():
 
 
 def test_get_missing_voice_and_delete_acknowledgment():
-    client = ElevenLabsManagement(SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1"), transport=httpx.MockTransport(lambda r: httpx.Response(404) if r.method == "GET" else httpx.Response(200, json={})))
+    client = ElevenLabsManagement(SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1"), transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"voices": [], "has_more": False}) if r.method == "GET" else httpx.Response(200, json={})))
     assert asyncio.run(client.get_voice("missing", "key")) is None
     with pytest.raises(ProviderError, match="confirm"):
         asyncio.run(client.delete_voice("missing", "key"))
@@ -90,3 +90,34 @@ def test_rejected_clone_upload_is_definitive(monkeypatch, status):
     assert failure.value.status_code == status
     assert failure.value.code == "provider_request_rejected"
     assert "private-key" not in str(failure.value)
+
+
+def test_voice_lookup_uses_complete_inventory_for_ownership_and_absence():
+    paths = []
+    def handle(request):
+        paths.append(request.url.path)
+        assert request.url.path == "/v2/voices"
+        if "next_page_token" not in request.url.params:
+            return httpx.Response(200, json={"voices": [], "has_more": True, "next_page_token": "second"})
+        return httpx.Response(200, json={"voices": [{"voice_id": "owned", "is_owner": True, "category": "cloned", "voice_verification": {"requires_verification": False}}], "has_more": False})
+    client = ElevenLabsManagement(SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1"), transport=httpx.MockTransport(handle))
+    async def run():
+        voice = await client.get_voice("owned", "key")
+        assert voice.owned and voice.requires_verification is False
+        assert await client.get_voice("deleted", "key") is None
+    asyncio.run(run())
+    assert paths == ["/v2/voices"] * 4
+
+
+@pytest.mark.parametrize("status", [400, 403, 429, 503])
+def test_voice_lookup_does_not_treat_failed_inventory_as_missing(status):
+    client = ElevenLabsManagement(SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1"), transport=httpx.MockTransport(lambda _: httpx.Response(status, json={})))
+    with pytest.raises(ProviderError):
+        asyncio.run(client.get_voice("voice", "key"))
+
+
+def test_voice_lookup_requires_complete_inventory_even_after_a_match():
+    response = {"voices": [{"voice_id": "voice", "is_owner": True}], "has_more": True}
+    client = ElevenLabsManagement(SimpleNamespace(elevenlabs_api_base_url="https://example.test/v1"), transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response)))
+    with pytest.raises(ProviderError, match="pagination"):
+        asyncio.run(client.get_voice("voice", "key"))
